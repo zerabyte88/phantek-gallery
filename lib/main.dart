@@ -76,7 +76,8 @@ class _PhantekGalleryAppState extends ConsumerState<PhantekGalleryApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final settings = ref.read(settingsNotifierProvider);
     final appLockEnabled = settings.appLockEnabled;
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
       if (appLockEnabled && !AppLockService.instance.isPromptActive) {
         _backgroundedAt ??= DateTime.now();
       }
@@ -106,8 +107,8 @@ class _PhantekGalleryAppState extends ConsumerState<PhantekGalleryApp>
       setState(() => _lockStatusMessage = null);
     }
     try {
-      final locale =
-          ref.read(settingsNotifierProvider).language.locale ?? const Locale('en');
+      final locale = ref.read(settingsNotifierProvider).language.locale ??
+          const Locale('en');
       final loc = AppLocalizations(locale);
       final authenticated = await AppLockService.instance.authenticate(
         title: loc.appLockTitle,
@@ -161,6 +162,12 @@ class _PhantekGalleryAppState extends ConsumerState<PhantekGalleryApp>
     final themeMode = ref.watch(
       settingsNotifierProvider.select((s) => s.themeMode),
     );
+    final highContrast = ref.watch(
+      settingsNotifierProvider.select((s) => s.highContrast),
+    );
+    final customAccentColor = ref.watch(
+      settingsNotifierProvider.select((s) => s.customAccentColor),
+    );
     final language = ref.watch(
       settingsNotifierProvider.select((s) => s.language),
     );
@@ -168,7 +175,7 @@ class _PhantekGalleryAppState extends ConsumerState<PhantekGalleryApp>
       settingsNotifierProvider.select((s) => s.appLockEnabled),
     );
 
-    final darkTheme = switch (themeMode) {
+    final baseDarkTheme = switch (themeMode) {
       AppThemeMode.amoledMidnight => AppTheme.amoledMidnight,
       AppThemeMode.amoledSnowfall => AppTheme.amoledSnowfall,
       AppThemeMode.amoledSakura => AppTheme.amoledSakura,
@@ -178,13 +185,24 @@ class _PhantekGalleryAppState extends ConsumerState<PhantekGalleryApp>
         AppTheme.amoledPure,
     };
 
-    final lightTheme = switch (themeMode) {
+    final baseLightTheme = switch (themeMode) {
       AppThemeMode.light => AppTheme.light,
       AppThemeMode.cleanLight ||
       AppThemeMode.system ||
       _ =>
         AppTheme.cleanLight,
     };
+
+    final darkTheme = AppTheme.applyCustomizations(
+      baseDarkTheme,
+      customAccentColor: customAccentColor,
+      highContrast: highContrast,
+    );
+    final lightTheme = AppTheme.applyCustomizations(
+      baseLightTheme,
+      customAccentColor: customAccentColor,
+      highContrast: highContrast,
+    );
 
     final flutterThemeMode = switch (themeMode) {
       AppThemeMode.light || AppThemeMode.cleanLight => ThemeMode.light,

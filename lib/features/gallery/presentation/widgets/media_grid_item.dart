@@ -58,9 +58,9 @@ class _MediaGridItemState extends State<MediaGridItem> {
     super.didChangeDependencies();
     final nextPinch = PinchZoomGridScope.maybeOf(context);
     if (nextPinch != _pinchScope) {
-      _pinchScope?.unregisterTile(widget.item.id);
+      _pinchScope?.unregisterTile(widget.item.id, context);
       _pinchScope = nextPinch;
-      _pinchScope?.registerTile(widget.item.id);
+      _pinchScope?.registerTile(widget.item.id, context);
     }
     final next = GridHiResScope.maybeOf(context);
     if (next != _hiResController) {
@@ -83,8 +83,8 @@ class _MediaGridItemState extends State<MediaGridItem> {
     if (oldWidget.item.id != widget.item.id ||
         oldWidget.item.path != widget.item.path) {
       if (oldWidget.item.id != widget.item.id) {
-        _pinchScope?.unregisterTile(oldWidget.item.id);
-        _pinchScope?.registerTile(widget.item.id);
+        _pinchScope?.unregisterTile(oldWidget.item.id, context);
+        _pinchScope?.registerTile(widget.item.id, context);
       }
       _downgradeToLowRes(triggerRebuild: false);
       _initThumbnail();
@@ -103,32 +103,39 @@ class _MediaGridItemState extends State<MediaGridItem> {
 
   @override
   void dispose() {
-    _pinchScope?.unregisterTile(widget.item.id);
+    _pinchScope?.unregisterTile(widget.item.id, context);
     _hiResController?.removeListener(_onHiResStateChanged);
     _downgradeToLowRes(triggerRebuild: false);
     super.dispose();
   }
 
-  double _computeSelectiveOpacity(PinchTileTransition t) {
-    if (t.isIdle) return 1.0;
+  ({double opacity, double scale}) _computeSelectiveVisual(
+    PinchTileTransition t,
+  ) {
+    if (t.isIdle) return (opacity: 1.0, scale: 1.0);
     if (t.stableIds != null) {
-      return t.stableIds!.contains(widget.item.id) ? 1.0 : t.fadeInProgress;
+      if (t.stableIds!.contains(widget.item.id)) {
+        return (opacity: 1.0, scale: 1.0);
+      }
+      final p = t.fadeInProgress.clamp(0.0, 1.0);
+      return (opacity: p, scale: 0.92 + 0.08 * p);
     }
-    if (t.fadeOutProgress > 0.0) {
+    if (t.fadeOutProgress > 0.0 && t.gridHeight > 0.0) {
       final ro = context.findRenderObject();
       if (ro is RenderBox && ro.hasSize && ro.attached) {
-        final viewportH = MediaQuery.sizeOf(context).height;
-        if (viewportH > 0) {
-          final tileCenterY =
-              ro.localToGlobal(Offset(0, ro.size.height * 0.5)).dy;
-          final fraction = (tileCenterY / viewportH).clamp(0.0, 1.0);
-          if (fraction >= t.keepViewportFraction) {
-            return (1.0 - t.fadeOutProgress * 0.88).clamp(0.12, 1.0);
-          }
+        final tileCenterY =
+            ro.localToGlobal(Offset(0, ro.size.height * 0.5)).dy;
+        final fraction = ((tileCenterY - t.gridTop) / t.gridHeight).clamp(
+          0.0,
+          1.0,
+        );
+        if (fraction >= t.keepViewportFraction) {
+          final p = t.fadeOutProgress.clamp(0.0, 1.0);
+          return (opacity: (1.0 - p).clamp(0.0, 1.0), scale: 1.0 - 0.05 * p);
         }
       }
     }
-    return 1.0;
+    return (opacity: 1.0, scale: 1.0);
   }
 
   void _evictHiResProvider() {
@@ -552,9 +559,14 @@ class _MediaGridItemState extends State<MediaGridItem> {
     return ValueListenableBuilder<PinchTileTransition>(
       valueListenable: pinchTransition,
       builder: (context, t, child) {
-        final opacity = _computeSelectiveOpacity(t);
-        if (opacity >= 0.999) return child!;
-        return Opacity(opacity: opacity, child: child);
+        final v = _computeSelectiveVisual(t);
+        if (v.opacity >= 0.999 && (v.scale - 1.0).abs() <= 0.001) {
+          return child!;
+        }
+        return Opacity(
+          opacity: v.opacity,
+          child: Transform.scale(scale: v.scale, child: child),
+        );
       },
       child: tile,
     );

@@ -269,4 +269,10 @@ const Map<String, String> noTranslations = {
   'resetToDefault': 'Tilbakestill',
   'overlayStyleTranslucent': 'Gjennomsiktig',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': 'Høy kontrast',
+  'highContrastSubtitle': 'Skarpere rammer og tydeligere tekst',
+  'customizeThemeColor': 'Tilpass temafarge',
+  'customizeThemeColorSubtitle': 'Velg en egendefinert aksentfarge',
+  'themeColorDefault': 'Temastandard',
+  'customColorHue': 'Egendefinert fargetone',
 };

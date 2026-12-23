@@ -484,6 +484,8 @@ void main() {
       );
 
       // Verify Grid Columns and Albums Grid Columns tiles are visible with default "3 columns"
+      await tester.scrollUntilVisible(find.text('Grid Columns'), 200);
+      await tester.pumpAndSettle();
       expect(find.text('Grid Columns'), findsOneWidget);
       expect(find.text('Albums Grid Columns'), findsOneWidget);
       expect(find.text('3 columns'), findsNWidgets(2));

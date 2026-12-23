@@ -22,6 +22,8 @@ int normalizeGridColumns(int value) {
 class SettingsModel extends Equatable {
   const SettingsModel({
     this.themeMode = AppThemeMode.system,
+    this.highContrast = false,
+    this.customAccentColor,
     this.animateHeaderTitle = true,
     this.language = AppLanguage.en,
     this.gridColumns = 3,
@@ -60,6 +62,8 @@ class SettingsModel extends Equatable {
   });
 
   final AppThemeMode themeMode;
+  final bool highContrast;
+  final int? customAccentColor;
   final bool animateHeaderTitle;
   final AppLanguage language;
   final int gridColumns;
@@ -150,6 +154,8 @@ class SettingsModel extends Equatable {
 
   Map<String, dynamic> toMap() => {
         'themeMode': themeMode.name,
+        'highContrast': highContrast,
+        'customAccentColor': customAccentColor,
         'animateHeaderTitle': animateHeaderTitle,
         'language': language.name,
         'gridColumns': gridColumns,
@@ -198,6 +204,8 @@ class SettingsModel extends Equatable {
         (e) => e.name == map['themeMode'],
         orElse: () => AppThemeMode.system,
       ),
+      highContrast: map['highContrast'] as bool? ?? false,
+      customAccentColor: map['customAccentColor'] as int?,
       animateHeaderTitle: map['animateHeaderTitle'] as bool? ?? true,
       language: AppLanguage.values.firstWhere(
         (e) => e.name == map['language'],
@@ -273,6 +281,9 @@ class SettingsModel extends Equatable {
 
   SettingsModel copyWith({
     AppThemeMode? themeMode,
+    bool? highContrast,
+    int? customAccentColor,
+    bool clearCustomAccentColor = false,
     bool? animateHeaderTitle,
     AppLanguage? language,
     int? gridColumns,
@@ -311,6 +322,10 @@ class SettingsModel extends Equatable {
   }) {
     return SettingsModel(
       themeMode: themeMode ?? this.themeMode,
+      highContrast: highContrast ?? this.highContrast,
+      customAccentColor: clearCustomAccentColor
+          ? null
+          : (customAccentColor ?? this.customAccentColor),
       animateHeaderTitle: animateHeaderTitle ?? this.animateHeaderTitle,
       language: language ?? this.language,
       gridColumns: normalizeGridColumns(gridColumns ?? this.gridColumns),
@@ -359,6 +374,8 @@ class SettingsModel extends Equatable {
   @override
   List<Object?> get props => [
         themeMode,
+        highContrast,
+        customAccentColor,
         animateHeaderTitle,
         language,
         gridColumns,

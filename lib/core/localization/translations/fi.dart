@@ -270,4 +270,10 @@ const Map<String, String> fiTranslations = {
   'resetToDefault': 'Palauta oletus',
   'overlayStyleTranslucent': 'Läpikuultava',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': 'Suuri kontrasti',
+  'highContrastSubtitle': 'Terävämmät reunat ja parempi luettavuus',
+  'customizeThemeColor': 'Mukauta teeman väriä',
+  'customizeThemeColorSubtitle': 'Valitse sovellukselle oma korostusväri',
+  'themeColorDefault': 'Teeman oletus',
+  'customColorHue': 'Oma sävy',
 };

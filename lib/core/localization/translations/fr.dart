@@ -272,4 +272,10 @@ const Map<String, String> frTranslations = {
   'resetToDefault': 'Réinitialiser',
   'overlayStyleTranslucent': 'Translucide',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': 'Contraste élevé',
+  'highContrastSubtitle': 'Bordures plus nettes et texte plus lisible',
+  'customizeThemeColor': 'Personnaliser la couleur du thème',
+  'customizeThemeColorSubtitle': 'Choisir une couleur d\'accent personnalisée',
+  'themeColorDefault': 'Couleur du thème',
+  'customColorHue': 'Teinte personnalisée',
 };

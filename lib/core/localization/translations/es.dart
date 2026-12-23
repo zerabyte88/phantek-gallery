@@ -278,4 +278,10 @@ const Map<String, String> esTranslations = {
   'resetToDefault': 'Restablecer',
   'overlayStyleTranslucent': 'Translúcido',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': 'Alto contraste',
+  'highContrastSubtitle': 'Bordes más nítidos y mejor legibilidad',
+  'customizeThemeColor': 'Personalizar color del tema',
+  'customizeThemeColorSubtitle': 'Elige un color de acento personalizado',
+  'themeColorDefault': 'Predeterminado del tema',
+  'customColorHue': 'Tono personalizado',
 };

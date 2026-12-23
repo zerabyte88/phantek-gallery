@@ -264,4 +264,10 @@ const Map<String, String> jaTranslations = {
   'resetToDefault': '初期値に戻す',
   'overlayStyleTranslucent': '半透明',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': 'ハイコントラスト',
+  'highContrastSubtitle': '境界線をくっきりさせて文字を読みやすくする',
+  'customizeThemeColor': 'テーマカラーをカスタマイズ',
+  'customizeThemeColorSubtitle': 'アプリのアクセントカラーを自由に選択',
+  'themeColorDefault': 'テーマ標準',
+  'customColorHue': 'カスタム色相',
 };

@@ -271,4 +271,10 @@ const Map<String, String> viTranslations = {
   'resetToDefault': 'Đặt lại mặc định',
   'overlayStyleTranslucent': 'Bán trong suốt',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': 'Độ tương phản cao',
+  'highContrastSubtitle': 'Viền sắc nét và chữ dễ đọc hơn',
+  'customizeThemeColor': 'Tùy chỉnh màu chủ đề',
+  'customizeThemeColorSubtitle': 'Chọn màu nhấn tùy chỉnh cho ứng dụng',
+  'themeColorDefault': 'Mặc định chủ đề',
+  'customColorHue': 'Tông màu tùy chỉnh',
 };

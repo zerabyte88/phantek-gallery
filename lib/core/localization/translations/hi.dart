@@ -272,4 +272,10 @@ const Map<String, String> hiTranslations = {
   'resetToDefault': 'डिफ़ॉल्ट पर रीसेट करें',
   'overlayStyleTranslucent': 'पारदर्शी',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': 'हाई कंट्रास्ट',
+  'highContrastSubtitle': 'स्पष्ट बॉर्डर और बेहतर टेक्स्ट पठनीयता',
+  'customizeThemeColor': 'थीम रंग कस्टमाइज़ करें',
+  'customizeThemeColorSubtitle': 'ऐप के लिए कस्टम एक्सेंट रंग चुनें',
+  'themeColorDefault': 'थीम डिफ़ॉल्ट',
+  'customColorHue': 'कस्टम रंग',
 };

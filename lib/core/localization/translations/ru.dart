@@ -274,4 +274,10 @@ const Map<String, String> ruTranslations = {
   'resetToDefault': 'Сбросить',
   'overlayStyleTranslucent': 'Полупрозрачный',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': 'Высокая контрастность',
+  'highContrastSubtitle': 'Чёткие границы и лучшая читаемость текста',
+  'customizeThemeColor': 'Настроить цвет темы',
+  'customizeThemeColorSubtitle': 'Выберите свой акцентный цвет для приложения',
+  'themeColorDefault': 'Цвет темы',
+  'customColorHue': 'Свой оттенок',
 };

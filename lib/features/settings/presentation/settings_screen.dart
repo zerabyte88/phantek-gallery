@@ -214,6 +214,60 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   ),
                 ),
                 const _CardDivider(),
+                _ModernTile(
+                  icon: Icons.color_lens_outlined,
+                  title: context.tr.customizeThemeColor,
+                  subtitle: settings.customAccentColor == null
+                      ? context.tr.themeColorDefault
+                      : '#${(settings.customAccentColor! & 0xFFFFFF).toRadixString(16).toUpperCase().padLeft(6, '0')}',
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 20,
+                        height: 20,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: settings.customAccentColor != null
+                              ? Color(settings.customAccentColor!)
+                              : cs.primary,
+                          border: Border.all(
+                            color: cs.onSurface.withValues(alpha: 0.24),
+                            width: 1.2,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: cs.onSurfaceVariant.withValues(alpha: 0.38),
+                      ),
+                    ],
+                  ),
+                  onTap: () async {
+                    final result = await _showCustomizeThemeColorDialog(
+                      context,
+                      currentColor: settings.customAccentColor,
+                      fallbackColor: cs.primary,
+                    );
+                    if (result == null) return;
+                    if (result == 0) {
+                      patch((s) => s.copyWith(clearCustomAccentColor: true));
+                    } else {
+                      patch((s) => s.copyWith(customAccentColor: result));
+                    }
+                  },
+                ),
+                const _CardDivider(),
+                _ModernSwitchTile(
+                  icon: Icons.contrast_rounded,
+                  title: context.tr.highContrast,
+                  subtitle: context.tr.highContrastSubtitle,
+                  value: settings.highContrast,
+                  onChanged: (v) => patch((s) => s.copyWith(highContrast: v)),
+                ),
+                const _CardDivider(),
                 _ModernSwitchTile(
                   icon: Icons.auto_awesome_outlined,
                   title: context.tr.headerAnimation,
@@ -3047,6 +3101,284 @@ Future<T?> _showModernOptionDialog<T>(
           child: Text(context.tr.cancel),
         ),
       ],
+    ),
+  );
+}
+
+const _kThemeAccentSwatches = <Color>[
+  Color(0xFF3B82F6),
+  Color(0xFF0EA5E9),
+  Color(0xFF06B6D4),
+  Color(0xFF10B981),
+  Color(0xFF22C55E),
+  Color(0xFFEAB308),
+  Color(0xFFF59E0B),
+  Color(0xFFF97316),
+  Color(0xFFEF4444),
+  Color(0xFFEC4899),
+  Color(0xFFA855F7),
+  Color(0xFF6366F1),
+];
+
+/// Returns chosen ARGB int, `0` to reset to theme default, or `null` on cancel.
+Future<int?> _showCustomizeThemeColorDialog(
+  BuildContext context, {
+  required int? currentColor,
+  required Color fallbackColor,
+}) {
+  final initial = currentColor != null ? Color(currentColor) : fallbackColor;
+  final initialHsl = HSLColor.fromColor(initial);
+
+  Color selected = initial;
+  double hue = initialHsl.hue;
+
+  return showDialog<int>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setSt) {
+        final theme = Theme.of(ctx);
+        final cs = theme.colorScheme;
+        final isDark = theme.brightness == Brightness.dark;
+        final onSelected =
+            ThemeData.estimateBrightnessForColor(selected) == Brightness.dark
+                ? Colors.white
+                : Colors.black;
+        final hex =
+            '#${(selected.toARGB32() & 0xFFFFFF).toRadixString(16).toUpperCase().padLeft(6, '0')}';
+
+        return Dialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(
+              color: cs.onSurface.withValues(alpha: isDark ? 0.12 : 0.08),
+              width: 1,
+            ),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: selected.withValues(
+                                alpha: isDark ? 0.18 : 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            Icons.color_lens_outlined,
+                            color: selected,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                context.tr.customizeThemeColor,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: cs.onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                context.tr.customizeThemeColorSubtitle,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: selected,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            hex,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: onSelected,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.check_circle_rounded,
+                            color: onSelected,
+                            size: 18,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    GridView.count(
+                      crossAxisCount: 6,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      children: _kThemeAccentSwatches.map((swatch) {
+                        final isActive = (selected.toARGB32() & 0xFFFFFF) ==
+                            (swatch.toARGB32() & 0xFFFFFF);
+                        final checkColor =
+                            ThemeData.estimateBrightnessForColor(swatch) ==
+                                    Brightness.dark
+                                ? Colors.white
+                                : Colors.black;
+                        return GestureDetector(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setSt(() {
+                              selected = swatch;
+                              hue = HSLColor.fromColor(swatch).hue;
+                            });
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 140),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: swatch,
+                              border: Border.all(
+                                color: isActive
+                                    ? cs.onSurface
+                                    : cs.onSurface.withValues(alpha: 0.16),
+                                width: isActive ? 2.4 : 1,
+                              ),
+                            ),
+                            child: isActive
+                                ? Icon(
+                                    Icons.check_rounded,
+                                    size: 16,
+                                    color: checkColor,
+                                  )
+                                : null,
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      context.tr.customColorHue,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Container(
+                          height: 10,
+                          margin: const EdgeInsets.symmetric(horizontal: 10),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(5),
+                            gradient: const LinearGradient(
+                              colors: [
+                                Color(0xFFFF3B30),
+                                Color(0xFFFFCC00),
+                                Color(0xFF34C759),
+                                Color(0xFF00C7BE),
+                                Color(0xFF007AFF),
+                                Color(0xFFAF52DE),
+                                Color(0xFFFF2D55),
+                                Color(0xFFFF3B30),
+                              ],
+                            ),
+                          ),
+                        ),
+                        SliderTheme(
+                          data: SliderTheme.of(ctx).copyWith(
+                            trackHeight: 10,
+                            activeTrackColor: Colors.transparent,
+                            inactiveTrackColor: Colors.transparent,
+                            thumbColor: selected,
+                            overlayColor: selected.withValues(alpha: 0.16),
+                          ),
+                          child: Slider(
+                            value: hue.clamp(0.0, 360.0),
+                            min: 0.0,
+                            max: 360.0,
+                            onChanged: (v) {
+                              setSt(() {
+                                hue = v;
+                                selected = HSLColor.fromAHSL(
+                                  1.0,
+                                  v,
+                                  0.78,
+                                  isDark ? 0.58 : 0.48,
+                                ).toColor();
+                              });
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 4,
+                        runSpacing: 6,
+                        children: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, 0),
+                            child: Text(context.tr.resetToDefault),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            child: Text(context.tr.cancel),
+                          ),
+                          FilledButton(
+                            onPressed: () =>
+                                Navigator.pop(ctx, selected.toARGB32()),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: selected,
+                              foregroundColor: onSelected,
+                            ),
+                            child: Text(context.tr.save),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     ),
   );
 }

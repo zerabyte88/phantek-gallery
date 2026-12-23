@@ -286,4 +286,64 @@ void main() {
     await verifyEmptySpacePinch(const GalleryScreen());
     await verifyEmptySpacePinch(const AlbumDetailScreen(albumName: 'Camera'));
   });
+
+  testWidgets(
+      'Single pinch gesture steps at most one column level and never skips 3 -> 6',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await SettingsService.init();
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: PinchZoomGridListener(
+              child: ColoredBox(
+                color: Colors.transparent,
+                child: SizedBox.expand(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(container.read(settingsNotifierProvider).gridColumns, 3);
+
+    // Aggressive single pinch-in (300px -> 40px) must only step once (3 -> 4).
+    final p1 = await tester.startGesture(const Offset(50, 300), pointer: 1);
+    final p2 = await tester.startGesture(const Offset(350, 300), pointer: 2);
+    await tester.pump();
+    await p1.moveBy(const Offset(60, 0));
+    await p2.moveBy(const Offset(-60, 0));
+    await tester.pump();
+    await p1.moveBy(const Offset(70, 0));
+    await p2.moveBy(const Offset(-70, 0));
+    await tester.pump();
+
+    expect(container.read(settingsNotifierProvider).gridColumns, 4);
+
+    await p1.up();
+    await p2.up();
+    await tester.pumpAndSettle();
+    expect(container.read(settingsNotifierProvider).gridColumns, 4);
+
+    // Pinching back out (4 -> 3) completes two-phase fade-out then swaps cleanly.
+    final p3 = await tester.startGesture(const Offset(160, 300), pointer: 3);
+    final p4 = await tester.startGesture(const Offset(240, 300), pointer: 4);
+    await tester.pump();
+    await p3.moveBy(const Offset(-40, 0));
+    await p4.moveBy(const Offset(40, 0));
+    await tester.pump();
+    // Phase 1 (fade-out) runs before column swap.
+    expect(container.read(settingsNotifierProvider).gridColumns, 4);
+    await p3.up();
+    await p4.up();
+    await tester.pumpAndSettle();
+    expect(container.read(settingsNotifierProvider).gridColumns, 3);
+  });
 }

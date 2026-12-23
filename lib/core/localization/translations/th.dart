@@ -267,4 +267,10 @@ const Map<String, String> thTranslations = {
   'resetToDefault': 'รีเซ็ตเป็นค่าเริ่มต้น',
   'overlayStyleTranslucent': 'โปร่งแสง',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': 'คอนทราสต์สูง',
+  'highContrastSubtitle': 'ขอบคมชัดและอ่านข้อความได้ง่ายขึ้น',
+  'customizeThemeColor': 'ปรับแต่งสีธีม',
+  'customizeThemeColorSubtitle': 'เลือกสีเน้นเฉพาะสำหรับแอป',
+  'themeColorDefault': 'ค่าเริ่มต้นของธีม',
+  'customColorHue': 'โทนสีที่กำหนดเอง',
 };

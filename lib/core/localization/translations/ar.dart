@@ -267,4 +267,10 @@ const Map<String, String> arTranslations = {
   'resetToDefault': 'إعادة للافتراضي',
   'overlayStyleTranslucent': 'شفاف',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': 'تباين عالٍ',
+  'highContrastSubtitle': 'حدود أوضح وقراءة أسهل للنصوص',
+  'customizeThemeColor': 'تخصيص لون السمة',
+  'customizeThemeColorSubtitle': 'اختر لون تمييز مخصص للتطبيق',
+  'themeColorDefault': 'افتراضي السمة',
+  'customColorHue': 'درجة لون مخصصة',
 };

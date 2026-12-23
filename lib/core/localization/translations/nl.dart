@@ -272,4 +272,10 @@ const Map<String, String> nlTranslations = {
   'resetToDefault': 'Standaard herstellen',
   'overlayStyleTranslucent': 'Doorschijnend',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': 'Hoog contrast',
+  'highContrastSubtitle': 'Scherpere randen en betere leesbaarheid',
+  'customizeThemeColor': 'Themakleur aanpassen',
+  'customizeThemeColorSubtitle': 'Kies een eigen accentkleur voor de app',
+  'themeColorDefault': 'Themastandaard',
+  'customColorHue': 'Aangepaste tint',
 };

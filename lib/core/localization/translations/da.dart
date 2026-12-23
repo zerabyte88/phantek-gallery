@@ -268,4 +268,10 @@ const Map<String, String> daTranslations = {
   'resetToDefault': 'Nulstil til standard',
   'overlayStyleTranslucent': 'Gennemsigtig',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': 'Høj kontrast',
+  'highContrastSubtitle': 'Skarpere rammer og tydeligere tekst',
+  'customizeThemeColor': 'Tilpas temafarve',
+  'customizeThemeColorSubtitle': 'Vælg en brugerdefineret accentfarve',
+  'themeColorDefault': 'Temastandard',
+  'customColorHue': 'Brugerdefineret nuance',
 };

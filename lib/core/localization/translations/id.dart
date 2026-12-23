@@ -272,4 +272,10 @@ const Map<String, String> idTranslations = {
   'restoreAllTitle': 'Pulihkan semua item?',
   'restoreCountTitle': 'Pulihkan {count} item?',
   'restoreCountTitleSingular': 'Pulihkan 1 item?',
+  'highContrast': 'Kontras Tinggi',
+  'highContrastSubtitle': 'Perjelas batas tampilan dan keterbacaan teks',
+  'customizeThemeColor': 'Kustomisasi Warna Tema',
+  'customizeThemeColorSubtitle': 'Pilih warna aksen kustom untuk aplikasi',
+  'themeColorDefault': 'Bawaan tema',
+  'customColorHue': 'Warna Kustom',
 };

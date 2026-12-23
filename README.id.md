@@ -5,7 +5,7 @@
 
   **Galeri Android offline untuk foto, video, file PSD, dan manga, lengkap dengan OCR lokal di perangkat serta terjemahan dialog via API OpenAI-compatible.**
 
-  [![Version](https://img.shields.io/badge/Version-v2.20.3-3b82f6.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
+  [![Version](https://img.shields.io/badge/Version-v2.21.0-3b82f6.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-10b981.svg?style=flat-square&logo=android&logoColor=white)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Architecture](https://img.shields.io/badge/Arch-arm64--v8a-8b5cf6.svg?style=flat-square&logo=arm&logoColor=white)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Engine](https://img.shields.io/badge/Engine-Flutter%20%7C%20OpenAI--Compatible-6366f1.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
@@ -57,6 +57,7 @@ Untuk pembaca komik dan manga, Phantek Gallery memadukan OCR lokal di perangkat 
 ### Personalisasi
 
 - **Tema Visual & Kontrol Header**: *Mode Gelap*, *Mode Terang*, *Sunlight*, *Snowfall*, *Midnight*, dan *Sakura* dengan header tema dinamis yang berhenti otomatis saat tertutup atau di latar belakang, ditambah toggle di Pengaturan untuk menampilkan atau menyembunyikan **Header Phantek**.
+- **Kustomisasi Warna Tema & Kontras Tinggi**: Pilih warna aksen kustom dari 12 preset warna atau slider hue pelangi (otomatis ikut diterapkan pada header Phantek), serta aktifkan mode **Kontras Tinggi** untuk border yang lebih tajam dan keterbacaan teks yang lebih baik di tema gelap maupun terang.
 - **22 Bahasa**: Diurutkan A-Z berdasarkan nama asli bahasa.
 
 ---

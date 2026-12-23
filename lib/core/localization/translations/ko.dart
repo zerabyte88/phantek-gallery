@@ -264,4 +264,10 @@ const Map<String, String> koTranslations = {
   'resetToDefault': '기본값으로 재설정',
   'overlayStyleTranslucent': '반투명',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': '고대비',
+  'highContrastSubtitle': '더 선명한 테두리와 높은 텍스트 가독성',
+  'customizeThemeColor': '테마 색상 사용자 지정',
+  'customizeThemeColorSubtitle': '앱의 강조 색상을 직접 선택',
+  'themeColorDefault': '테마 기본값',
+  'customColorHue': '사용자 지정 색상',
 };

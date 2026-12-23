@@ -130,6 +130,9 @@ class _AnimatedFlameTitleState extends ConsumerState<AnimatedFlameTitle>
     final themeMode = ref.watch(
       settingsNotifierProvider.select((s) => s.themeMode),
     );
+    final customAccentColor = ref.watch(
+      settingsNotifierProvider.select((s) => s.customAccentColor),
+    );
 
     final effectiveMode = switch (themeMode) {
       AppThemeMode.system => theme.brightness == Brightness.dark
@@ -138,7 +141,7 @@ class _AnimatedFlameTitleState extends ConsumerState<AnimatedFlameTitle>
       _ => themeMode,
     };
 
-    final (colors, icon, iconStartColor, iconEndColor) =
+    final (baseColors, icon, baseIconStart, baseIconEnd) =
         switch (effectiveMode) {
       AppThemeMode.amoledMidnight => (
           _amoledColors,
@@ -183,6 +186,27 @@ class _AnimatedFlameTitleState extends ConsumerState<AnimatedFlameTitle>
           const Color(0xFF93C5FD),
         ),
     };
+
+    final List<Color> colors;
+    final Color iconStartColor;
+    final Color iconEndColor;
+    if (customAccentColor != null) {
+      final accent = Color(customAccentColor);
+      final hsl = HSLColor.fromColor(accent);
+      final light =
+          hsl.withLightness((hsl.lightness + 0.14).clamp(0.0, 0.92)).toColor();
+      final bright =
+          hsl.withLightness((hsl.lightness + 0.24).clamp(0.0, 0.96)).toColor();
+      final deep =
+          hsl.withLightness((hsl.lightness - 0.12).clamp(0.15, 1.0)).toColor();
+      colors = [accent, light, bright, deep, accent];
+      iconStartColor = accent;
+      iconEndColor = bright;
+    } else {
+      colors = baseColors;
+      iconStartColor = baseIconStart;
+      iconEndColor = baseIconEnd;
+    }
 
     final staticText = Text(
       widget.title,

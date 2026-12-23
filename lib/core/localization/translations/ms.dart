@@ -275,4 +275,10 @@ const Map<String, String> msTranslations = {
   'resetToDefault': 'Tetapkan Semula',
   'overlayStyleTranslucent': 'Lut cahaya',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': 'Kontras Tinggi',
+  'highContrastSubtitle': 'Sempadan lebih jelas dan teks lebih mudah dibaca',
+  'customizeThemeColor': 'Ubah Suai Warna Tema',
+  'customizeThemeColorSubtitle': 'Pilih warna aksen tersuai untuk aplikasi',
+  'themeColorDefault': 'Lalai tema',
+  'customColorHue': 'Rona Tersuai',
 };

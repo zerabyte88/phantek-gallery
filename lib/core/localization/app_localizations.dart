@@ -56,6 +56,12 @@ class AppLocalizations {
   String get gridAndLayout => _t('gridAndLayout');
   String get displayAndSlideshow => _t('displayAndSlideshow');
   String get theme => _t('theme');
+  String get highContrast => _t('highContrast');
+  String get highContrastSubtitle => _t('highContrastSubtitle');
+  String get customizeThemeColor => _t('customizeThemeColor');
+  String get customizeThemeColorSubtitle => _t('customizeThemeColorSubtitle');
+  String get themeColorDefault => _t('themeColorDefault');
+  String get customColorHue => _t('customColorHue');
   String get headerAnimation => _t('headerAnimation');
   String get headerAnimationSubtitle => _t('headerAnimationSubtitle');
   String get language => _t('language');

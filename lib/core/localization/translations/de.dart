@@ -274,4 +274,10 @@ const Map<String, String> deTranslations = {
   'resetToDefault': 'Zurücksetzen',
   'overlayStyleTranslucent': 'Transparent',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': 'Hoher Kontrast',
+  'highContrastSubtitle': 'Klarere Ränder und bessere Lesbarkeit',
+  'customizeThemeColor': 'Designfarbe anpassen',
+  'customizeThemeColorSubtitle': 'Eigene Akzentfarbe für die App wählen',
+  'themeColorDefault': 'Design-Standard',
+  'customColorHue': 'Eigener Farbton',
 };

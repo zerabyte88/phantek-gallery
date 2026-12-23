@@ -264,4 +264,10 @@ const Map<String, String> zhTwTranslations = {
   'resetToDefault': '重設為預設值',
   'overlayStyleTranslucent': '半透明',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': '高對比度',
+  'highContrastSubtitle': '更清晰的邊框與更高的文字可讀性',
+  'customizeThemeColor': '自訂主題顏色',
+  'customizeThemeColorSubtitle': '為應用程式選擇自訂強調色',
+  'themeColorDefault': '主題預設',
+  'customColorHue': '自訂色相',
 };

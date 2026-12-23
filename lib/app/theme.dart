@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// Central theme definitions for Phantek Gallery.
 class AppTheme {
   AppTheme._();
 
-  // Brand seed colour—warm sunlight amber.
   static const Color _sunlightSeed = Color(0xFFF59E0B);
 
   static const _switchTheme = SwitchThemeData(
@@ -298,4 +296,96 @@ class AppTheme {
           ),
         ),
       );
+
+  /// Applies optional custom accent color and high-contrast adjustments on top of [base].
+  static ThemeData applyCustomizations(
+    ThemeData base, {
+    int? customAccentColor,
+    bool highContrast = false,
+  }) {
+    if (customAccentColor == null && !highContrast) return base;
+
+    final isDark = base.brightness == Brightness.dark;
+    var cs = base.colorScheme;
+
+    if (customAccentColor != null) {
+      final accent = Color(customAccentColor);
+      final seeded = ColorScheme.fromSeed(
+        seedColor: accent,
+        brightness: base.brightness,
+      );
+      final onPrimary =
+          ThemeData.estimateBrightnessForColor(accent) == Brightness.dark
+              ? Colors.white
+              : Colors.black;
+      cs = cs.copyWith(
+        primary: accent,
+        onPrimary: onPrimary,
+        primaryContainer: seeded.primaryContainer,
+        onPrimaryContainer: seeded.onPrimaryContainer,
+        secondary: seeded.secondary,
+        onSecondary: seeded.onSecondary,
+        secondaryContainer: seeded.secondaryContainer,
+        onSecondaryContainer: seeded.onSecondaryContainer,
+        tertiary: seeded.tertiary,
+      );
+    }
+
+    if (!highContrast) {
+      return base.copyWith(colorScheme: cs);
+    }
+
+    final hsl = HSLColor.fromColor(cs.primary);
+    final hcPrimary = isDark
+        ? hsl.withLightness(hsl.lightness.clamp(0.62, 0.80)).toColor()
+        : hsl.withLightness(hsl.lightness.clamp(0.24, 0.40)).toColor();
+    final hcOnPrimary =
+        ThemeData.estimateBrightnessForColor(hcPrimary) == Brightness.dark
+            ? Colors.white
+            : Colors.black;
+
+    final hcScheme = cs.copyWith(
+      primary: hcPrimary,
+      onPrimary: hcOnPrimary,
+      surface: isDark ? const Color(0xFF08080A) : Colors.white,
+      onSurface: isDark ? Colors.white : Colors.black,
+      onSurfaceVariant:
+          isDark ? const Color(0xFFE5E7EB) : const Color(0xFF1F2937),
+      surfaceContainerLowest: isDark ? Colors.black : Colors.white,
+      surfaceContainerLow:
+          isDark ? const Color(0xFF0F1014) : const Color(0xFFF3F4F6),
+      surfaceContainer:
+          isDark ? const Color(0xFF14161B) : const Color(0xFFE5E7EB),
+      surfaceContainerHigh:
+          isDark ? const Color(0xFF1B1E25) : const Color(0xFFDDE2EA),
+      surfaceContainerHighest:
+          isDark ? const Color(0xFF232730) : const Color(0xFFD1D5DB),
+      outline: isDark
+          ? Colors.white.withValues(alpha: 0.72)
+          : Colors.black.withValues(alpha: 0.72),
+      outlineVariant: isDark
+          ? Colors.white.withValues(alpha: 0.36)
+          : Colors.black.withValues(alpha: 0.32),
+    );
+
+    return base.copyWith(
+      colorScheme: hcScheme,
+      scaffoldBackgroundColor: isDark ? Colors.black : Colors.white,
+      canvasColor: isDark ? Colors.black : Colors.white,
+      dividerColor: hcScheme.outlineVariant,
+      appBarTheme: base.appBarTheme.copyWith(
+        backgroundColor: isDark ? Colors.black : Colors.white,
+        foregroundColor: isDark ? Colors.white : Colors.black,
+      ),
+      cardTheme: base.cardTheme.copyWith(
+        color: hcScheme.surfaceContainerLow,
+      ),
+      dialogTheme: base.dialogTheme.copyWith(
+        backgroundColor: hcScheme.surfaceContainerLow,
+      ),
+      bottomSheetTheme: base.bottomSheetTheme.copyWith(
+        backgroundColor: isDark ? Colors.black : Colors.white,
+      ),
+    );
+  }
 }

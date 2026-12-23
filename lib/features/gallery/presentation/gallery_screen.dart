@@ -1979,18 +1979,24 @@ class PinchTileTransition {
   const PinchTileTransition.idle()
       : fadeOutProgress = 0.0,
         keepViewportFraction = 1.0,
+        gridTop = 0.0,
+        gridHeight = 0.0,
         fadeInProgress = 1.0,
         stableIds = null;
 
   const PinchTileTransition({
     required this.fadeOutProgress,
     required this.keepViewportFraction,
+    required this.gridTop,
+    required this.gridHeight,
     required this.fadeInProgress,
     required this.stableIds,
   });
 
   final double fadeOutProgress;
   final double keepViewportFraction;
+  final double gridTop;
+  final double gridHeight;
   final double fadeInProgress;
   final Set<String>? stableIds;
 
@@ -2007,8 +2013,8 @@ class PinchZoomGridScope extends InheritedWidget {
   });
 
   final ValueListenable<PinchTileTransition> transition;
-  final void Function(String id) registerTile;
-  final void Function(String id) unregisterTile;
+  final void Function(String id, BuildContext context) registerTile;
+  final void Function(String id, BuildContext context) unregisterTile;
 
   static PinchZoomGridScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<PinchZoomGridScope>();
@@ -2042,15 +2048,18 @@ class PinchZoomGridListener extends ConsumerStatefulWidget {
 
 class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
     with SingleTickerProviderStateMixin {
-  static const double _maxLiveDelta = 0.035;
-  static const double _maxLimitDelta = 0.016;
-  static const double _stepZoomInDelta = 0.045;
-  static const double _stepZoomOutDelta = 0.035;
+  static const double _zoomInThreshold = 1.26;
+  static const double _zoomOutThreshold = 0.77;
+  static const double _maxLiveDelta = 0.08;
+  static const double _maxLimitDelta = 0.022;
+  static const double _stepZoomInDelta = 0.065;
+  static const double _stepZoomOutDelta = 0.065;
 
   final Map<int, Offset> _pointers = {};
-  final Set<String> _mountedTileIds = {};
+  final Map<String, BuildContext> _tileContexts = {};
   double? _baseDistance;
   bool _pinching = false;
+  bool _steppedInGesture = false;
   bool _limitHapticFired = false;
   bool _hiResPaused = false;
   GridHiResController? _hiResController;
@@ -2061,16 +2070,21 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
       ValueNotifier<PinchTileTransition>(const PinchTileTransition.idle());
 
   double _animStartScale = 1.0;
+  double _animTargetScale = 1.0;
   double _animStartFadeOut = 0.0;
+  double _animTargetFadeOut = 0.0;
   double _animKeepFraction = 1.0;
+  double _animGridTop = 0.0;
+  double _animGridHeight = 0.0;
   Set<String>? _animFadeInStableIds;
+  int? _pendingZoomInCols;
 
   @override
   void initState() {
     super.initState();
     _animController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 340),
+      duration: const Duration(milliseconds: 460),
     )
       ..addListener(_onAnimTick)
       ..addStatusListener(_onAnimStatus);
@@ -2089,8 +2103,50 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
     }
   }
 
-  void _registerTile(String id) => _mountedTileIds.add(id);
-  void _unregisterTile(String id) => _mountedTileIds.remove(id);
+  void _registerTile(String id, BuildContext tileContext) {
+    _tileContexts[id] = tileContext;
+  }
+
+  void _unregisterTile(String id, BuildContext tileContext) {
+    if (_tileContexts[id] == tileContext) {
+      _tileContexts.remove(id);
+    }
+  }
+
+  (double top, double height) _gridBounds() {
+    final ro = context.findRenderObject();
+    if (ro is RenderBox && ro.hasSize && ro.attached) {
+      return (ro.localToGlobal(Offset.zero).dy, ro.size.height);
+    }
+    return (0.0, MediaQuery.sizeOf(context).height);
+  }
+
+  Set<String> _collectVisibleTileIds() {
+    final (gridTop, gridHeight) = _gridBounds();
+    final gridBottom = gridTop + gridHeight;
+    final visible = <String>{};
+    for (final entry in _tileContexts.entries) {
+      final ctx = entry.value;
+      if (!ctx.mounted) continue;
+      final ro = ctx.findRenderObject();
+      if (ro is RenderBox && ro.hasSize && ro.attached) {
+        final top = ro.localToGlobal(Offset.zero).dy;
+        final bottom = top + ro.size.height;
+        if (bottom > gridTop + 4 && top < gridBottom - 4) {
+          visible.add(entry.key);
+        }
+      }
+    }
+    return visible;
+  }
+
+  void _applyCols(int nextCols) {
+    ref.read(settingsNotifierProvider.notifier).update(
+          (s) => widget.isAlbumGrid
+              ? s.copyWith(albumGridColumns: nextCols)
+              : s.copyWith(gridColumns: nextCols),
+        );
+  }
 
   void _syncHiResPause() {
     final shouldPause = _pinching || _animController.isAnimating;
@@ -2101,10 +2157,26 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
   }
 
   void _onAnimStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      final pendingCols = _pendingZoomInCols;
+      if (pendingCols != null) {
+        _pendingZoomInCols = null;
+        if (mounted) {
+          _applyCols(pendingCols);
+          _animatePhase(
+            fromScale: 1.0 - _stepZoomInDelta,
+            toScale: 1.0,
+            durationMs: 360,
+          );
+          return;
+        }
+      }
+    }
     if (status == AnimationStatus.completed ||
         status == AnimationStatus.dismissed) {
       _animFadeInStableIds = null;
       _animStartFadeOut = 0.0;
+      _animTargetFadeOut = 0.0;
       if (!_tileTransition.value.isIdle) {
         _tileTransition.value = const PinchTileTransition.idle();
       }
@@ -2113,56 +2185,82 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
   }
 
   void _onAnimTick() {
-    final t = Curves.easeOutQuart.transform(_animController.value);
-    _visualScale.value = _animStartScale + (1.0 - _animStartScale) * t;
+    final curve = _pendingZoomInCols != null
+        ? Curves.easeInOutCubic
+        : Curves.easeOutCubic;
+    final t = curve.transform(_animController.value);
+    _visualScale.value =
+        _animStartScale + (_animTargetScale - _animStartScale) * t;
 
     if (_animFadeInStableIds != null) {
       _tileTransition.value = PinchTileTransition(
         fadeOutProgress: 0.0,
         keepViewportFraction: 1.0,
+        gridTop: _animGridTop,
+        gridHeight: _animGridHeight,
         fadeInProgress: t,
         stableIds: _animFadeInStableIds,
       );
-    } else if (_animStartFadeOut > 0.0) {
+    } else if (_animStartFadeOut > 0.0 || _animTargetFadeOut > 0.0) {
+      final fade =
+          _animStartFadeOut + (_animTargetFadeOut - _animStartFadeOut) * t;
       _tileTransition.value = PinchTileTransition(
-        fadeOutProgress: _animStartFadeOut * (1.0 - t),
+        fadeOutProgress: fade,
         keepViewportFraction: _animKeepFraction,
+        gridTop: _animGridTop,
+        gridHeight: _animGridHeight,
         fadeInProgress: 1.0,
         stableIds: null,
       );
     }
   }
 
-  void _animateToRest({
+  void _animatePhase({
     required double fromScale,
+    required double toScale,
     Set<String>? fadeInStableIds,
     double fromFadeOut = 0.0,
+    double toFadeOut = 0.0,
     double keepFraction = 1.0,
-    int durationMs = 340,
+    int durationMs = 460,
   }) {
     if (MediaQuery.disableAnimationsOf(context)) {
+      final pendingCols = _pendingZoomInCols;
+      _pendingZoomInCols = null;
+      if (pendingCols != null) _applyCols(pendingCols);
       _visualScale.value = 1.0;
       _animFadeInStableIds = null;
       _animStartFadeOut = 0.0;
+      _animTargetFadeOut = 0.0;
       _tileTransition.value = const PinchTileTransition.idle();
       return;
     }
+    final (gridTop, gridHeight) = _gridBounds();
     _animStartScale = fromScale;
+    _animTargetScale = toScale;
     _animFadeInStableIds = fadeInStableIds;
     _animStartFadeOut = fromFadeOut;
+    _animTargetFadeOut = toFadeOut;
     _animKeepFraction = keepFraction;
+    _animGridTop = gridTop;
+    _animGridHeight = gridHeight;
     _visualScale.value = fromScale;
+
     if (fadeInStableIds != null) {
       _tileTransition.value = PinchTileTransition(
         fadeOutProgress: 0.0,
         keepViewportFraction: 1.0,
+        gridTop: gridTop,
+        gridHeight: gridHeight,
         fadeInProgress: 0.0,
         stableIds: fadeInStableIds,
       );
-    } else if (fromFadeOut > 0.0) {
+    } else if (fromFadeOut > 0.0 || toFadeOut > 0.0) {
       _tileTransition.value = PinchTileTransition(
         fadeOutProgress: fromFadeOut,
         keepViewportFraction: keepFraction,
+        gridTop: gridTop,
+        gridHeight: gridHeight,
         fadeInProgress: 1.0,
         stableIds: null,
       );
@@ -2178,16 +2276,20 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
     _pointers.remove(pointer);
     if (_pointers.length < 2) {
       _baseDistance = null;
+      _steppedInGesture = false;
       _limitHapticFired = false;
       final curScale = _visualScale.value;
       final curFadeOut = _tileTransition.value.fadeOutProgress;
       if (((curScale - 1.0).abs() > 0.0005 || curFadeOut > 0.002) &&
-          !_animController.isAnimating) {
-        _animateToRest(
+          !_animController.isAnimating &&
+          _pendingZoomInCols == null) {
+        _animatePhase(
           fromScale: curScale,
+          toScale: 1.0,
           fromFadeOut: curFadeOut,
+          toFadeOut: 0.0,
           keepFraction: _tileTransition.value.keepViewportFraction,
-          durationMs: 280,
+          durationMs: 320,
         );
       }
     }
@@ -2200,6 +2302,7 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
 
   @override
   void dispose() {
+    _pendingZoomInCols = null;
     if (_hiResPaused) {
       _hiResPaused = false;
       _hiResController?.setExternalScrolling(false);
@@ -2226,6 +2329,7 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
             if (_pointers.length == 2) {
               final pts = _pointers.values.toList();
               _baseDistance = (pts[0] - pts[1]).distance;
+              _steppedInGesture = false;
               _limitHapticFired = false;
             }
             if (!_pinching) {
@@ -2243,7 +2347,9 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
           _pointers[e.pointer] = e.position;
           if (_pointers.length == 2 &&
               _baseDistance != null &&
-              _baseDistance! > 20) {
+              _baseDistance! > 20 &&
+              !_steppedInGesture &&
+              _pendingZoomInCols == null) {
             final pts = _pointers.values.toList();
             final currentDist = (pts[0] - pts[1]).distance;
             final ratio = currentDist / _baseDistance!;
@@ -2255,33 +2361,35 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
             );
             final idx = kGridColumnOptions.indexOf(cols);
 
-            void applyCols(int nextCols) {
-              ref.read(settingsNotifierProvider.notifier).update(
-                    (s) => widget.isAlbumGrid
-                        ? s.copyWith(albumGridColumns: nextCols)
-                        : s.copyWith(gridColumns: nextCols),
-                  );
-            }
-
-            if (ratio > 1.35 && idx > 0) {
+            if (ratio >= _zoomInThreshold && idx > 0) {
               HapticFeedback.selectionClick();
-              applyCols(kGridColumnOptions[idx - 1]);
-              _baseDistance = currentDist;
+              _steppedInGesture = true;
               _limitHapticFired = false;
-              _animateToRest(
-                fromScale: 1.0 - _stepZoomInDelta,
-                durationMs: 340,
+              final nextCols = kGridColumnOptions[idx - 1];
+              final keepFraction =
+                  ((nextCols / cols) * (nextCols / cols)).clamp(0.35, 0.80);
+              _pendingZoomInCols = nextCols;
+              // Phase 1: finish fading out exiting tiles before swapping columns.
+              _animatePhase(
+                fromScale: _visualScale.value,
+                toScale: 1.055,
+                fromFadeOut: _tileTransition.value.fadeOutProgress,
+                toFadeOut: 1.0,
+                keepFraction: keepFraction,
+                durationMs: 180,
               );
-            } else if (ratio < 0.72 && idx < kGridColumnOptions.length - 1) {
+            } else if (ratio <= _zoomOutThreshold &&
+                idx < kGridColumnOptions.length - 1) {
               HapticFeedback.selectionClick();
-              final stableIds = Set<String>.from(_mountedTileIds);
-              applyCols(kGridColumnOptions[idx + 1]);
-              _baseDistance = currentDist;
+              _steppedInGesture = true;
               _limitHapticFired = false;
-              _animateToRest(
+              final visibleIds = _collectVisibleTileIds();
+              _applyCols(kGridColumnOptions[idx + 1]);
+              _animatePhase(
                 fromScale: 1.0 + _stepZoomOutDelta,
-                fadeInStableIds: stableIds,
-                durationMs: 340,
+                toScale: 1.0,
+                fadeInStableIds: visibleIds,
+                durationMs: 480,
               );
             } else if (!reducedMotion && !_animController.isAnimating) {
               final atMinLimit = idx == 0 && ratio > 1.0;
@@ -2292,33 +2400,37 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
               if (atMinLimit || atMaxLimit) {
                 final raw = ratio - 1.0;
                 // Asymptotic rubber-band resistance at column limits.
-                final resisted = (raw / (1.0 + raw.abs() * 3.8)) * 0.07;
+                final resisted = (raw / (1.0 + raw.abs() * 3.5)) * 0.085;
                 final targetScale =
                     1.0 + resisted.clamp(-_maxLimitDelta, _maxLimitDelta);
-                _visualScale.value = curScale + (targetScale - curScale) * 0.35;
+                _visualScale.value = curScale + (targetScale - curScale) * 0.42;
                 if (!_tileTransition.value.isIdle) {
                   _tileTransition.value = const PinchTileTransition.idle();
                 }
-                if (!_limitHapticFired && (ratio > 1.25 || ratio < 0.78)) {
+                if (!_limitHapticFired && (ratio > 1.22 || ratio < 0.80)) {
                   _limitHapticFired = true;
                   HapticFeedback.lightImpact();
                 }
               } else {
                 _limitHapticFired = false;
                 final targetScale = 1.0 +
-                    ((ratio - 1.0) * 0.10).clamp(-_maxLiveDelta, _maxLiveDelta);
-                _visualScale.value = curScale + (targetScale - curScale) * 0.38;
+                    ((ratio - 1.0) * 0.28).clamp(-_maxLiveDelta, _maxLiveDelta);
+                _visualScale.value = curScale + (targetScale - curScale) * 0.45;
 
-                // When pinching toward fewer columns, fade out only trailing tiles that will leave.
+                // Live fade-out of trailing tiles that will leave when zooming in.
                 if (ratio > 1.0 && idx > 0) {
                   final nextCols = kGridColumnOptions[idx - 1];
                   final keepFraction =
-                      ((nextCols / cols) * (nextCols / cols)).clamp(0.35, 0.85);
-                  final targetFade = ((ratio - 1.0) / 0.35).clamp(0.0, 1.0);
+                      ((nextCols / cols) * (nextCols / cols)).clamp(0.35, 0.80);
+                  final (gridTop, gridHeight) = _gridBounds();
+                  final targetFade = ((ratio - 1.0) / (_zoomInThreshold - 1.0))
+                      .clamp(0.0, 0.85);
                   final curFade = _tileTransition.value.fadeOutProgress;
                   _tileTransition.value = PinchTileTransition(
-                    fadeOutProgress: curFade + (targetFade - curFade) * 0.38,
+                    fadeOutProgress: curFade + (targetFade - curFade) * 0.45,
                     keepViewportFraction: keepFraction,
+                    gridTop: gridTop,
+                    gridHeight: gridHeight,
                     fadeInProgress: 1.0,
                     stableIds: null,
                   );

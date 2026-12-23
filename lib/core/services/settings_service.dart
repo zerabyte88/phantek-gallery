@@ -16,6 +16,8 @@ import 'translation/translation_models.dart';
 
 class _K {
   static const themeMode = 'themeMode';
+  static const highContrast = 'highContrast';
+  static const customAccentColor = 'customAccentColor';
   static const animateHeaderTitle = 'animateHeaderTitle';
   static const language = 'language';
   static const gridColumns = 'gridColumns';
@@ -136,6 +138,8 @@ class SettingsService {
     };
     return SettingsModel(
       themeMode: themeMode,
+      highContrast: _prefs.getBool(_K.highContrast) ?? false,
+      customAccentColor: _prefs.getInt(_K.customAccentColor),
       animateHeaderTitle: _prefs.getBool(_K.animateHeaderTitle) ?? true,
       language: _readEnum(_K.language, AppLanguage.values, AppLanguage.en),
       gridColumns: normalizeGridColumns(_prefs.getInt(_K.gridColumns) ?? 3),
@@ -200,6 +204,11 @@ class SettingsService {
     _cachedApiKey = model.lmStudioApiKey;
     await Future.wait([
       _prefs.setString(_K.themeMode, model.themeMode.name),
+      _prefs.setBool(_K.highContrast, model.highContrast),
+      if (model.customAccentColor != null)
+        _prefs.setInt(_K.customAccentColor, model.customAccentColor!)
+      else
+        _prefs.remove(_K.customAccentColor),
       _prefs.setBool(_K.animateHeaderTitle, model.animateHeaderTitle),
       _prefs.setString(_K.language, model.language.name),
       _prefs.setInt(_K.gridColumns, model.gridColumns),

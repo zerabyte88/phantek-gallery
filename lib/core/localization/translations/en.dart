@@ -270,4 +270,10 @@ const Map<String, String> enTranslations = {
   'restoreAllTitle': 'Restore all items?',
   'restoreCountTitle': 'Restore {count} items?',
   'restoreCountTitleSingular': 'Restore 1 item?',
+  'highContrast': 'High Contrast',
+  'highContrastSubtitle': 'Sharper borders and higher text readability',
+  'customizeThemeColor': 'Customize Theme Color',
+  'customizeThemeColorSubtitle': 'Pick a custom accent color for the app',
+  'themeColorDefault': 'Theme default',
+  'customColorHue': 'Custom Hue',
 };

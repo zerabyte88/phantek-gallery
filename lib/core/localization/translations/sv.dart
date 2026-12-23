@@ -269,4 +269,10 @@ const Map<String, String> svTranslations = {
   'resetToDefault': 'Återställ standard',
   'overlayStyleTranslucent': 'Halvgenomskinlig',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': 'Hög kontrast',
+  'highContrastSubtitle': 'Skarpare ramar och tydligare text',
+  'customizeThemeColor': 'Anpassa temafärg',
+  'customizeThemeColorSubtitle': 'Välj en egen accentfärg för appen',
+  'themeColorDefault': 'Temastandard',
+  'customColorHue': 'Egen nyans',
 };

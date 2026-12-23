@@ -279,4 +279,10 @@ const Map<String, String> itTranslations = {
   'resetToDefault': 'Ripristina predefiniti',
   'overlayStyleTranslucent': 'Traslucido',
   'overlayStyleGoogleLens': 'Google Lens',
+  'highContrast': 'Alto contrasto',
+  'highContrastSubtitle': 'Bordi più nitidi e testo più leggibile',
+  'customizeThemeColor': 'Personalizza colore tema',
+  'customizeThemeColorSubtitle': 'Scegli un colore di accento personalizzato',
+  'themeColorDefault': 'Predefinito tema',
+  'customColorHue': 'Tonalità personalizzata',
 };
