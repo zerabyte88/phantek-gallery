@@ -29,7 +29,8 @@ import 'widgets/delete_confirmation_sheet.dart';
 import '../../../core/widgets/feedback_pill.dart';
 import '../../../core/services/psd_service.dart';
 import '../../../core/widgets/theme_header_background.dart';
-import 'gallery_screen.dart' show PinchZoomGridListener;
+import 'gallery_screen.dart'
+    show PinchZoomGridListener, estimateGridPinchScrollOffset;
 
 /// Screen displaying photos and videos belonging to a specific album.
 class AlbumDetailScreen extends ConsumerStatefulWidget {
@@ -1216,6 +1217,55 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                           onPinchChanged: _setPinching,
                           onBusyChanged: _setPinchBusy,
                           isAlbumGrid: true,
+                          targetScrollOffsetBuilder:
+                              (fromCols, toCols, currentOffset) =>
+                                  estimateGridPinchScrollOffset(
+                            currentOffset: currentOffset,
+                            viewportWidth: MediaQuery.sizeOf(context).width,
+                            fromCols: fromCols,
+                            toCols: toCols,
+                            paddingHorizontal: 24.0,
+                            paddingTop: 8.0,
+                            crossAxisSpacing: 12.0,
+                            mainAxisSpacing: 16.0,
+                            childAspectRatio: 0.74,
+                          ),
+                          previewBuilder: (_, targetCols, previewController) =>
+                              GridView.builder(
+                            key: ValueKey('pinch_subfolders_$targetCols'),
+                            controller: previewController,
+                            physics: const NeverScrollableScrollPhysics(),
+                            cacheExtent: 120.0,
+                            addAutomaticKeepAlives: false,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 8),
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: targetCols,
+                              crossAxisSpacing: 12,
+                              mainAxisSpacing: 16,
+                              childAspectRatio: 0.74,
+                            ),
+                            itemCount: subfolderNames.length,
+                            itemBuilder: (_, i) {
+                              final sub = subfolderNames[i];
+                              final subItems =
+                                  subfolderItemsMap[sub] ?? const [];
+                              final cover =
+                                  subItems.isNotEmpty ? subItems.first : null;
+                              if (cover == null) return const SizedBox.shrink();
+                              return AlbumGridItem(
+                                key: ValueKey(sub),
+                                album: Album(
+                                  name: sub,
+                                  items: subItems,
+                                  coverItem: cover,
+                                ),
+                                gridColumns: targetCols,
+                                onTap: () {},
+                              );
+                            },
+                          ),
                           child: GridHiResScope(
                             enabled: !_isPinchBusy,
                             child: FastScrollHandle(
@@ -1272,6 +1322,55 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                           scrollController: _scrollControllers[_filter],
                           onPinchChanged: _setPinching,
                           onBusyChanged: _setPinchBusy,
+                          targetScrollOffsetBuilder:
+                              (fromCols, toCols, currentOffset) =>
+                                  estimateGridPinchScrollOffset(
+                            currentOffset: currentOffset,
+                            viewportWidth: MediaQuery.sizeOf(context).width,
+                            fromCols: fromCols,
+                            toCols: toCols,
+                            paddingHorizontal: 4.0,
+                            paddingTop: 2.0,
+                            crossAxisSpacing: 2.0,
+                            mainAxisSpacing: 2.0,
+                            childAspectRatio: 1.0,
+                          ),
+                          previewBuilder: (_, targetCols, previewController) {
+                            final activeItems =
+                                _memoizedByTab[_filter] ?? const <MediaItem>[];
+                            if (activeItems.isEmpty) {
+                              return const SizedBox.shrink();
+                            }
+                            return GridView.builder(
+                              key: ValueKey(
+                                  'pinch_album_${_filter.name}_$targetCols'),
+                              controller: previewController,
+                              physics: const NeverScrollableScrollPhysics(),
+                              cacheExtent: 120.0,
+                              addAutomaticKeepAlives: false,
+                              padding: const EdgeInsets.all(2),
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: targetCols,
+                                crossAxisSpacing: 2,
+                                mainAxisSpacing: 2,
+                              ),
+                              itemCount: activeItems.length,
+                              itemBuilder: (_, i) {
+                                final item = activeItems[i];
+                                return MediaGridItem(
+                                  key: ValueKey(item.id),
+                                  item: item,
+                                  gridColumns: targetCols,
+                                  isSelected: _selected.contains(item.id),
+                                  isSelecting: _selecting,
+                                  showBadges: settings.showBadges,
+                                  onTap: () {},
+                                  onLongPress: () {},
+                                );
+                              },
+                            );
+                          },
                           child: NotificationListener<ScrollNotification>(
                             onNotification: (notification) {
                               if (notification is ScrollStartNotification &&

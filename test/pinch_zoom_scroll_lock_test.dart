@@ -288,7 +288,90 @@ void main() {
   });
 
   testWidgets(
-      'Single pinch gesture steps at most one column level and never skips 3 -> 6',
+      '2-layer crossfade mounts preview only during pinch and snaps on release',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await SettingsService.init();
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: PinchZoomGridListener(
+              previewBuilder: (_, targetCols, __) => SizedBox.expand(
+                key: ValueKey('preview_$targetCols'),
+              ),
+              child: const ColoredBox(
+                color: Colors.transparent,
+                child: SizedBox.expand(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(container.read(settingsNotifierProvider).gridColumns, 3);
+    // Preview layer is not mounted when idle.
+    expect(find.byKey(const ValueKey('preview_4')), findsNothing);
+
+    // Partial pinch (< 40% progress: 300px -> 276px, ratio 0.92, p ~ 0.28).
+    final p1 = await tester.startGesture(const Offset(50, 300), pointer: 1);
+    final p2 = await tester.startGesture(const Offset(350, 300), pointer: 2);
+    await tester.pump();
+    await p1.moveBy(const Offset(12, 0));
+    await p2.moveBy(const Offset(-12, 0));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('preview_4')), findsOneWidget);
+    expect(container.read(settingsNotifierProvider).gridColumns, 3);
+
+    // Releasing below snap threshold returns to 3 and unmounts preview.
+    await p1.up();
+    await p2.up();
+    await tester.pumpAndSettle();
+    expect(container.read(settingsNotifierProvider).gridColumns, 3);
+    expect(find.byKey(const ValueKey('preview_4')), findsNothing);
+
+    // Partial pinch (>= 40% progress: 300px -> 250px, ratio 0.833, p ~ 0.59).
+    final p3 = await tester.startGesture(const Offset(50, 300), pointer: 3);
+    final p4 = await tester.startGesture(const Offset(350, 300), pointer: 4);
+    await tester.pump();
+    await p3.moveBy(const Offset(25, 0));
+    await p4.moveBy(const Offset(-25, 0));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('preview_4')), findsOneWidget);
+    expect(container.read(settingsNotifierProvider).gridColumns, 3);
+
+    // Releasing past snap threshold finishes transition to 4 and unmounts preview.
+    await p3.up();
+    await p4.up();
+    await tester.pumpAndSettle();
+    expect(container.read(settingsNotifierProvider).gridColumns, 4);
+    expect(find.byKey(const ValueKey('preview_4')), findsNothing);
+
+    // Pinching back out (4 -> 3) past snap threshold commits cleanly on release.
+    final p5 = await tester.startGesture(const Offset(120, 300), pointer: 5);
+    final p6 = await tester.startGesture(const Offset(280, 300), pointer: 6);
+    await tester.pump();
+    await p5.moveBy(const Offset(-16, 0));
+    await p6.moveBy(const Offset(16, 0)); // 160px -> 192px, ratio 1.20, p ~ 0.625
+    await tester.pump();
+    expect(find.byKey(const ValueKey('preview_3')), findsOneWidget);
+    await p5.up();
+    await p6.up();
+    await tester.pumpAndSettle();
+    expect(container.read(settingsNotifierProvider).gridColumns, 3);
+    expect(find.byKey(const ValueKey('preview_3')), findsNothing);
+  });
+
+  testWidgets(
+      'Holding 2 fingers continues stepping across grid levels without lifting',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     await SettingsService.init();
@@ -314,36 +397,35 @@ void main() {
 
     expect(container.read(settingsNotifierProvider).gridColumns, 3);
 
-    // Aggressive single pinch-in (300px -> 40px) must only step once (3 -> 4).
-    final p1 = await tester.startGesture(const Offset(50, 300), pointer: 1);
-    final p2 = await tester.startGesture(const Offset(350, 300), pointer: 2);
-    await tester.pump();
-    await p1.moveBy(const Offset(60, 0));
-    await p2.moveBy(const Offset(-60, 0));
-    await tester.pump();
-    await p1.moveBy(const Offset(70, 0));
-    await p2.moveBy(const Offset(-70, 0));
+    // Hold 2 fingers and pinch continuously: 3 -> 4 -> 6 -> 4 without lifting.
+    final p1 = await tester.startGesture(const Offset(40, 300), pointer: 1);
+    final p2 = await tester.startGesture(const Offset(360, 300), pointer: 2);
     await tester.pump();
 
+    // Step 1: 320px -> 220px (3 -> 4)
+    await p1.moveBy(const Offset(50, 0));
+    await p2.moveBy(const Offset(-50, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(container.read(settingsNotifierProvider).gridColumns, 4);
+
+    // Step 2 while still holding: 220px -> 140px (4 -> 6)
+    await p1.moveBy(const Offset(40, 0));
+    await p2.moveBy(const Offset(-40, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+    expect(container.read(settingsNotifierProvider).gridColumns, 6);
+
+    // Reverse direction while still holding: 140px -> 220px (6 -> 4)
+    await p1.moveBy(const Offset(-40, 0));
+    await p2.moveBy(const Offset(40, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(container.read(settingsNotifierProvider).gridColumns, 4);
 
     await p1.up();
     await p2.up();
     await tester.pumpAndSettle();
     expect(container.read(settingsNotifierProvider).gridColumns, 4);
-
-    // Pinching back out (4 -> 3) completes two-phase fade-out then swaps cleanly.
-    final p3 = await tester.startGesture(const Offset(160, 300), pointer: 3);
-    final p4 = await tester.startGesture(const Offset(240, 300), pointer: 4);
-    await tester.pump();
-    await p3.moveBy(const Offset(-40, 0));
-    await p4.moveBy(const Offset(40, 0));
-    await tester.pump();
-    // Phase 1 (fade-out) runs before column swap.
-    expect(container.read(settingsNotifierProvider).gridColumns, 4);
-    await p3.up();
-    await p4.up();
-    await tester.pumpAndSettle();
-    expect(container.read(settingsNotifierProvider).gridColumns, 3);
   });
 }

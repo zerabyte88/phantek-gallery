@@ -5,7 +5,7 @@
 
   **Galeri Android offline untuk foto, video, file PSD, dan manga, lengkap dengan OCR lokal di perangkat serta terjemahan dialog via API OpenAI-compatible.**
 
-  [![Version](https://img.shields.io/badge/Version-v2.21.0-3b82f6.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
+  [![Version](https://img.shields.io/badge/Version-v2.21.1-3b82f6.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-10b981.svg?style=flat-square&logo=android&logoColor=white)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Architecture](https://img.shields.io/badge/Arch-arm64--v8a-8b5cf6.svg?style=flat-square&logo=arm&logoColor=white)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Engine](https://img.shields.io/badge/Engine-Flutter%20%7C%20OpenAI--Compatible-6366f1.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
@@ -31,7 +31,7 @@ Untuk pembaca komik dan manga, Phantek Gallery memadukan OCR lokal di perangkat 
 ### Galeri & Penampil
 
 - **Startup Cepat & Pipeline Thumbnail Koleksi Besar**: Pemindaian MediaStore massal native Android, cache JSON di background isolate, indeks disk cache non-blocking, prioritas antrean thumbnail dari atas layar (dengan peningkatan resolusi ditunda saat thumbnail awal dimuat), serta pengelompokan album secara lazy.
-- **Grid Responsif & Pinch-to-Zoom Mulus**: Pilih kepadatan **3, 4, 6, atau 8 kolom** lewat Pengaturan, atau ubah langsung di semua tab (Semua, Foto, Video, Album) maupun di dalam folder album (termasuk pada area kosong di album berisi sedikit media) menggunakan gesture cubit 2 jari dengan transisi skala halus di GPU, fade in/fade out selektif per media (media yang bertahan tetap solid), efek pantulan kecil saat mentok batas, cache thumbnail bebas lag, dan penguncian scroll otomatis.
+- **Grid Responsif & Pinch-to-Zoom Kontinu**: Pilih kepadatan **3, 4, 6, atau 8 kolom** lewat Pengaturan, atau zoom secara mulus di semua tab (Semua, Foto, Video, Album) maupun di dalam folder album (termasuk pada area kosong di album berisi sedikit media) menggunakan gesture cubit 2 jari dengan 2-layer crossfade dan skala 1:1 mengikuti jari, perpindahan multi-level terus-menerus saat jari ditahan, snap otomatis saat jari dilepas, sinkronisasi posisi scroll, efek pantulan kecil saat mentok batas, cache thumbnail bebas lag, dan penguncian scroll otomatis.
 - **Navigasi & Seleksi Cepat**: Perpindahan tab instan antara tampilan grid dan album, timeline terkelompok berdasarkan tanggal, gagang fast-scroll di tepi kanan dengan indikator Bulan/Tahun, pencarian buram (frosted-blur) di grid dan album, serta seleksi tahan-dan-geser (drag-to-select).
 - **Thumbnail Hi-Res Otomatis Saat Diam**: Secara otomatis mempertajam thumbnail foto, video, dan PSD yang terlihat di layar saat guliran berhenti sehingga teks kecil dan detail mudah terbaca tanpa membuka item, lalu melepaskan bitmap hi-res saat guliran dilanjutkan.
 - **Penampil Layer PSD**: Buka file Adobe Photoshop (`.psd`) dengan pratinjau JPEG tertanam serta panel khusus untuk menyalakan atau mematikan visibilitas tiap layer.

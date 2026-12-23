@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1052,6 +1051,21 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
               onPinchChanged: _setPinching,
               onBusyChanged: _setPinchBusy,
               isAlbumGrid: activeTab == FilterOption.albums,
+              previewBuilder: (ctx, targetCols, previewController) =>
+                  _buildPinchPreview(
+                activeTab: activeTab,
+                settings: settings,
+                targetCols: targetCols,
+                previewController: previewController,
+              ),
+              targetScrollOffsetBuilder: (fromCols, toCols, currentOffset) =>
+                  _estimatePinchTargetOffset(
+                activeTab: activeTab,
+                settings: settings,
+                fromCols: fromCols,
+                toCols: toCols,
+                currentOffset: currentOffset,
+              ),
               child: NotificationListener<ScrollNotification>(
                 onNotification: (notification) {
                   if (notification is ScrollStartNotification &&
@@ -1623,34 +1637,12 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
     Map<String, int> rowIndexMap,
     Map<String, int> mediaRowMap,
     List<int> orderedItemIndices,
-  }) _getOrBuildTimelineData(
+  }) _buildTimelineData(
     List<MediaItem> items,
-    FilterOption tab,
     SettingsModel settings,
+    int cols,
+    DateTime todayDate,
   ) {
-    final now = DateTime.now();
-    final todayDate = DateTime(now.year, now.month, now.day);
-    final todayKey = now.year * 10000 + now.month * 100 + now.day;
-    final cols = settings.gridColumns.clamp(1, 12);
-    final localeTag = Localizations.localeOf(context).toString();
-
-    if (identical(_cachedGroupItems[tab], items) &&
-        _cachedGroupTimelineGrouping[tab] == settings.timelineGrouping &&
-        _cachedGroupDay[tab] == todayKey &&
-        _cachedGroupColumns[tab] == cols &&
-        _cachedGroupLocale[tab] == localeTag &&
-        _cachedTimelineRows[tab] != null &&
-        _cachedTimelineRowIndexMaps[tab] != null &&
-        _cachedMediaRowMaps[tab] != null &&
-        _cachedTimelineOrderedIndices[tab] != null) {
-      return (
-        rows: _cachedTimelineRows[tab]!,
-        rowIndexMap: _cachedTimelineRowIndexMaps[tab]!,
-        mediaRowMap: _cachedMediaRowMaps[tab]!,
-        orderedItemIndices: _cachedTimelineOrderedIndices[tab]!,
-      );
-    }
-
     final groups = <String, List<int>>{};
     for (var i = 0; i < items.length; i++) {
       final key = _formatTimelineGroupKey(
@@ -1700,21 +1692,276 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
       }
     }
 
-    _cachedGroupItems[tab] = items;
-    _cachedGroupTimelineGrouping[tab] = settings.timelineGrouping;
-    _cachedGroupDay[tab] = todayKey;
-    _cachedGroupColumns[tab] = cols;
-    _cachedGroupLocale[tab] = localeTag;
-    _cachedTimelineRows[tab] = rows;
-    _cachedTimelineRowIndexMaps[tab] = rowIndexMap;
-    _cachedMediaRowMaps[tab] = mediaRowMap;
-    _cachedTimelineOrderedIndices[tab] = orderedItemIndices;
-
     return (
       rows: rows,
       rowIndexMap: rowIndexMap,
       mediaRowMap: mediaRowMap,
       orderedItemIndices: orderedItemIndices,
+    );
+  }
+
+  ({
+    List<_TimelineRow> rows,
+    Map<String, int> rowIndexMap,
+    Map<String, int> mediaRowMap,
+    List<int> orderedItemIndices,
+  }) _getOrBuildTimelineData(
+    List<MediaItem> items,
+    FilterOption tab,
+    SettingsModel settings,
+  ) {
+    final now = DateTime.now();
+    final todayDate = DateTime(now.year, now.month, now.day);
+    final todayKey = now.year * 10000 + now.month * 100 + now.day;
+    final cols = settings.gridColumns.clamp(1, 12);
+    final localeTag = Localizations.localeOf(context).toString();
+
+    if (identical(_cachedGroupItems[tab], items) &&
+        _cachedGroupTimelineGrouping[tab] == settings.timelineGrouping &&
+        _cachedGroupDay[tab] == todayKey &&
+        _cachedGroupColumns[tab] == cols &&
+        _cachedGroupLocale[tab] == localeTag &&
+        _cachedTimelineRows[tab] != null &&
+        _cachedTimelineRowIndexMaps[tab] != null &&
+        _cachedMediaRowMaps[tab] != null &&
+        _cachedTimelineOrderedIndices[tab] != null) {
+      return (
+        rows: _cachedTimelineRows[tab]!,
+        rowIndexMap: _cachedTimelineRowIndexMaps[tab]!,
+        mediaRowMap: _cachedMediaRowMaps[tab]!,
+        orderedItemIndices: _cachedTimelineOrderedIndices[tab]!,
+      );
+    }
+
+    final built = _buildTimelineData(items, settings, cols, todayDate);
+
+    _cachedGroupItems[tab] = items;
+    _cachedGroupTimelineGrouping[tab] = settings.timelineGrouping;
+    _cachedGroupDay[tab] = todayKey;
+    _cachedGroupColumns[tab] = cols;
+    _cachedGroupLocale[tab] = localeTag;
+    _cachedTimelineRows[tab] = built.rows;
+    _cachedTimelineRowIndexMaps[tab] = built.rowIndexMap;
+    _cachedMediaRowMaps[tab] = built.mediaRowMap;
+    _cachedTimelineOrderedIndices[tab] = built.orderedItemIndices;
+
+    return built;
+  }
+
+  List<MediaItem> _itemsForTab(FilterOption tab) {
+    switch (tab) {
+      case FilterOption.photosOnly:
+        return _memoizedPhotos;
+      case FilterOption.videosOnly:
+        return _memoizedVideos;
+      default:
+        return _memoizedAll;
+    }
+  }
+
+  double _estimatePinchTargetOffset({
+    required FilterOption activeTab,
+    required SettingsModel settings,
+    required int fromCols,
+    required int toCols,
+    required double currentOffset,
+  }) {
+    if (currentOffset <= 0.0) return 0.0;
+    final width = MediaQuery.sizeOf(context).width;
+    if (activeTab == FilterOption.albums) {
+      return estimateGridPinchScrollOffset(
+        currentOffset: currentOffset,
+        viewportWidth: width,
+        fromCols: fromCols,
+        toCols: toCols,
+        paddingHorizontal: 24.0,
+        paddingTop: 8.0,
+        crossAxisSpacing: 12.0,
+        mainAxisSpacing: 16.0,
+        childAspectRatio: 0.74,
+      );
+    }
+
+    final aspectRatio =
+        settings.thumbnailCropStyle == ThumbnailCropStyle.adaptive ? 0.8 : 1.0;
+    if (settings.timelineGrouping == TimelineGrouping.continuous) {
+      return estimateGridPinchScrollOffset(
+        currentOffset: currentOffset,
+        viewportWidth: width,
+        fromCols: fromCols,
+        toCols: toCols,
+        paddingHorizontal: 6.0,
+        paddingTop: 2.0,
+        crossAxisSpacing: 3.0,
+        mainAxisSpacing: 3.0,
+        childAspectRatio: aspectRatio,
+      );
+    }
+
+    final items = _itemsForTab(activeTab);
+    if (items.isEmpty || width <= 6.0) return 0.0;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final headerHeight = _timelineHeaderHeight(textScale);
+    final fromTileH =
+        ((width - 6.0 - (fromCols - 1) * 3.0) / fromCols) / aspectRatio;
+    final toTileH =
+        ((width - 6.0 - (toCols - 1) * 3.0) / toCols) / aspectRatio;
+    if (fromTileH <= 0.0 || toTileH <= 0.0) return currentOffset;
+
+    final now = DateTime.now();
+    final todayDate = DateTime(now.year, now.month, now.day);
+    final fromData = _getOrBuildTimelineData(items, activeTab, settings);
+    final toData = _buildTimelineData(items, settings, toCols, todayDate);
+
+    String? anchorId;
+    var y = 0.0;
+    for (final row in fromData.rows) {
+      final h = _timelineRowHeight(row, fromTileH, headerHeight);
+      if (y + h > currentOffset) {
+        if (!row.isHeader && row.itemIndices!.isNotEmpty) {
+          anchorId = items[row.itemIndices!.first].id;
+          break;
+        }
+      }
+      y += h;
+    }
+    if (anchorId == null) return 0.0;
+    final targetRowIdx = toData.mediaRowMap[anchorId];
+    if (targetRowIdx == null) return 0.0;
+
+    var targetY = 0.0;
+    for (var i = 0; i < targetRowIdx; i++) {
+      targetY += _timelineRowHeight(toData.rows[i], toTileH, headerHeight);
+    }
+    return targetY;
+  }
+
+  Widget _buildPinchPreview({
+    required FilterOption activeTab,
+    required SettingsModel settings,
+    required int targetCols,
+    required ScrollController previewController,
+  }) {
+    if (activeTab == FilterOption.albums) {
+      final albums = _getMemoizedAlbums(settings);
+      if (albums.isEmpty) return const SizedBox.shrink();
+      return GridView.builder(
+        key: ValueKey('pinch_preview_albums_$targetCols'),
+        controller: previewController,
+        physics: const NeverScrollableScrollPhysics(),
+        cacheExtent: 120.0,
+        addAutomaticKeepAlives: false,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: targetCols,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 16,
+          childAspectRatio: 0.74,
+        ),
+        itemCount: albums.length,
+        itemBuilder: (_, i) {
+          final album = albums[i];
+          return AlbumGridItem(
+            key: ValueKey(album.name),
+            album: album,
+            gridColumns: targetCols,
+            isSelected: _selected.contains(album.name),
+            isSelecting: _selecting,
+            onTap: () {},
+          );
+        },
+      );
+    }
+
+    final items = _itemsForTab(activeTab);
+    if (items.isEmpty) return const SizedBox.shrink();
+    final aspectRatio =
+        settings.thumbnailCropStyle == ThumbnailCropStyle.adaptive ? 0.8 : 1.0;
+
+    if (settings.timelineGrouping == TimelineGrouping.continuous) {
+      return GridView.builder(
+        key: ValueKey('pinch_preview_${activeTab.name}_$targetCols'),
+        controller: previewController,
+        physics: const NeverScrollableScrollPhysics(),
+        cacheExtent: 120.0,
+        addAutomaticKeepAlives: false,
+        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: targetCols,
+          crossAxisSpacing: 3,
+          mainAxisSpacing: 3,
+          childAspectRatio: aspectRatio,
+        ),
+        itemCount: items.length,
+        itemBuilder: (_, i) => _buildMediaGridItem(
+          items,
+          i,
+          activeTab,
+          settings,
+          gridColumnsOverride: targetCols,
+        ),
+      );
+    }
+
+    final now = DateTime.now();
+    final todayDate = DateTime(now.year, now.month, now.day);
+    final rows = _buildTimelineData(items, settings, targetCols, todayDate).rows;
+    final cs = Theme.of(context).colorScheme;
+
+    return ListView.builder(
+      key: ValueKey('pinch_preview_tl_${activeTab.name}_$targetCols'),
+      controller: previewController,
+      physics: const NeverScrollableScrollPhysics(),
+      cacheExtent: 120.0,
+      addAutomaticKeepAlives: false,
+      padding: const EdgeInsets.only(bottom: 16),
+      itemCount: rows.length,
+      itemBuilder: (_, rowIdx) {
+        final row = rows[rowIdx];
+        if (row.isHeader) {
+          return Padding(
+            key: ValueKey<String>(row.keyId),
+            padding: const EdgeInsets.fromLTRB(14, 18, 14, 6),
+            child: Text(
+              row.header!,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.4,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.2,
+                color: cs.primary,
+              ),
+            ),
+          );
+        }
+        final rowIndices = row.itemIndices!;
+        return Padding(
+          key: ValueKey<String>(row.keyId),
+          padding: EdgeInsets.fromLTRB(3, 0, 3, row.isLastInGroup ? 0 : 3),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var col = 0; col < targetCols; col++) ...[
+                if (col > 0) const SizedBox(width: 3),
+                Expanded(
+                  child: col < rowIndices.length
+                      ? AspectRatio(
+                          aspectRatio: aspectRatio,
+                          child: _buildMediaGridItem(
+                            items,
+                            rowIndices[col],
+                            activeTab,
+                            settings,
+                            gridColumnsOverride: targetCols,
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -1745,14 +1992,15 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
     List<MediaItem> items,
     int index,
     FilterOption tab,
-    SettingsModel settings,
-  ) {
+    SettingsModel settings, {
+    int? gridColumnsOverride,
+  }) {
     final item = items[index];
     return MediaGridItem(
       key: ValueKey(item.id),
       item: item,
       cropStyle: settings.thumbnailCropStyle,
-      gridColumns: settings.gridColumns,
+      gridColumns: gridColumnsOverride ?? settings.gridColumns,
       isSelected: _selected.contains(item.id),
       isSelecting: _selecting,
       showBadges: settings.showBadges,
@@ -1974,57 +2222,110 @@ class _KeepAlivePageState extends State<_KeepAlivePage>
   }
 }
 
-/// Transition state shared with descendant tiles for selective per-tile fading.
-class PinchTileTransition {
-  const PinchTileTransition.idle()
-      : fadeOutProgress = 0.0,
-        keepViewportFraction = 1.0,
-        gridTop = 0.0,
-        gridHeight = 0.0,
-        fadeInProgress = 1.0,
-        stableIds = null;
-
-  const PinchTileTransition({
-    required this.fadeOutProgress,
-    required this.keepViewportFraction,
-    required this.gridTop,
-    required this.gridHeight,
-    required this.fadeInProgress,
-    required this.stableIds,
-  });
-
-  final double fadeOutProgress;
-  final double keepViewportFraction;
-  final double gridTop;
-  final double gridHeight;
-  final double fadeInProgress;
-  final Set<String>? stableIds;
-
-  bool get isIdle => fadeOutProgress <= 0.0 && stableIds == null;
+/// Estimates the target scroll offset so the same top items stay aligned when
+/// crossfading between [fromCols] and [toCols] in a uniform [GridView].
+double estimateGridPinchScrollOffset({
+  required double currentOffset,
+  required double viewportWidth,
+  required int fromCols,
+  required int toCols,
+  required double paddingHorizontal,
+  required double paddingTop,
+  required double crossAxisSpacing,
+  required double mainAxisSpacing,
+  required double childAspectRatio,
+}) {
+  if (currentOffset <= 0.0 ||
+      viewportWidth <= 0.0 ||
+      fromCols <= 0 ||
+      toCols <= 0 ||
+      fromCols == toCols) {
+    return currentOffset.clamp(0.0, double.infinity);
+  }
+  final fromTileW =
+      (viewportWidth - paddingHorizontal - (fromCols - 1) * crossAxisSpacing) /
+          fromCols;
+  final toTileW =
+      (viewportWidth - paddingHorizontal - (toCols - 1) * crossAxisSpacing) /
+          toCols;
+  if (fromTileW <= 0.0 || toTileW <= 0.0 || childAspectRatio <= 0.0) {
+    return currentOffset;
+  }
+  final fromRowH = (fromTileW / childAspectRatio) + mainAxisSpacing;
+  final toRowH = (toTileW / childAspectRatio) + mainAxisSpacing;
+  final topRow =
+      ((currentOffset - paddingTop).clamp(0.0, double.infinity)) / fromRowH;
+  final approxItem = topRow * fromCols;
+  final targetRow = approxItem / toCols;
+  return (paddingTop + targetRow * toRowH).clamp(0.0, double.infinity);
 }
 
-class PinchZoomGridScope extends InheritedWidget {
-  const PinchZoomGridScope({
-    super.key,
-    required this.transition,
-    required this.registerTile,
-    required this.unregisterTile,
-    required super.child,
+class _PinchVisual {
+  const _PinchVisual({
+    this.fromScale = 1.0,
+    this.fromOpacity = 1.0,
+    this.toScale = 1.0,
+    this.toOpacity = 0.0,
   });
 
-  final ValueListenable<PinchTileTransition> transition;
-  final void Function(String id, BuildContext context) registerTile;
-  final void Function(String id, BuildContext context) unregisterTile;
+  final double fromScale;
+  final double fromOpacity;
+  final double toScale;
+  final double toOpacity;
+}
 
-  static PinchZoomGridScope? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<PinchZoomGridScope>();
+class _PinchPreviewLayer extends StatefulWidget {
+  const _PinchPreviewLayer({
+    super.key,
+    required this.targetColumns,
+    required this.initialScrollOffset,
+    required this.builder,
+  });
+
+  final int targetColumns;
+  final double initialScrollOffset;
+  final Widget Function(
+    BuildContext context,
+    int targetColumns,
+    ScrollController controller,
+  ) builder;
 
   @override
-  bool updateShouldNotify(covariant PinchZoomGridScope oldWidget) =>
-      transition != oldWidget.transition;
+  State<_PinchPreviewLayer> createState() => _PinchPreviewLayerState();
 }
 
-/// 2-finger pinch to step grid columns with scale animation and scroll lock.
+class _PinchPreviewLayerState extends State<_PinchPreviewLayer> {
+  late final ScrollController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = ScrollController(
+      initialScrollOffset: widget.initialScrollOffset,
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: HeroMode(
+        enabled: false,
+        child: GridHiResScope(
+          enabled: false,
+          child: widget.builder(context, widget.targetColumns, _controller),
+        ),
+      ),
+    );
+  }
+}
+
+/// 2-finger pinch to continuously crossfade and step grid columns with scroll lock.
 class PinchZoomGridListener extends ConsumerStatefulWidget {
   const PinchZoomGridListener({
     super.key,
@@ -2033,6 +2334,8 @@ class PinchZoomGridListener extends ConsumerStatefulWidget {
     this.onPinchChanged,
     this.onBusyChanged,
     this.isAlbumGrid = false,
+    this.previewBuilder,
+    this.targetScrollOffsetBuilder,
   });
 
   final Widget child;
@@ -2040,6 +2343,13 @@ class PinchZoomGridListener extends ConsumerStatefulWidget {
   final ValueChanged<bool>? onPinchChanged;
   final ValueChanged<bool>? onBusyChanged;
   final bool isAlbumGrid;
+  final Widget Function(
+    BuildContext context,
+    int targetColumns,
+    ScrollController previewController,
+  )? previewBuilder;
+  final double Function(int fromCols, int toCols, double currentOffset)?
+      targetScrollOffsetBuilder;
 
   @override
   ConsumerState<PinchZoomGridListener> createState() =>
@@ -2048,43 +2358,40 @@ class PinchZoomGridListener extends ConsumerStatefulWidget {
 
 class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
     with SingleTickerProviderStateMixin {
-  static const double _zoomInThreshold = 1.26;
-  static const double _zoomOutThreshold = 0.77;
-  static const double _maxLiveDelta = 0.08;
-  static const double _maxLimitDelta = 0.022;
-  static const double _stepZoomInDelta = 0.065;
-  static const double _stepZoomOutDelta = 0.065;
+  static const double _zoomInThreshold = 1.32;
+  static const double _zoomOutThreshold = 0.72;
+  static const double _snapThreshold = 0.40;
+  static const double _minStepDeltaPx = 18.0;
+  static const double _previewDeadzonePx = 4.0;
+  static const double _maxLimitDelta = 0.02;
 
   final Map<int, Offset> _pointers = {};
-  final Map<String, BuildContext> _tileContexts = {};
   double? _baseDistance;
   bool _pinching = false;
-  bool _steppedInGesture = false;
   bool _limitHapticFired = false;
   bool _hiResPaused = false;
   GridHiResController? _hiResController;
 
-  late final AnimationController _animController;
-  final ValueNotifier<double> _visualScale = ValueNotifier<double>(1.0);
-  final ValueNotifier<PinchTileTransition> _tileTransition =
-      ValueNotifier<PinchTileTransition>(const PinchTileTransition.idle());
+  int _fromColsAtPinch = 3;
+  int? _targetCols;
+  double _progress = 0.0;
+  double _previewInitialOffset = 0.0;
 
-  double _animStartScale = 1.0;
-  double _animTargetScale = 1.0;
-  double _animStartFadeOut = 0.0;
-  double _animTargetFadeOut = 0.0;
-  double _animKeepFraction = 1.0;
-  double _animGridTop = 0.0;
-  double _animGridHeight = 0.0;
-  Set<String>? _animFadeInStableIds;
-  int? _pendingZoomInCols;
+  late final AnimationController _animController;
+  double _snapStartProgress = 0.0;
+  double _snapEndProgress = 0.0;
+  double _snapStartLimitScale = 1.0;
+  bool _isSnappingLimit = false;
+
+  final ValueNotifier<_PinchVisual> _visual =
+      ValueNotifier<_PinchVisual>(const _PinchVisual());
 
   @override
   void initState() {
     super.initState();
     _animController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 460),
+      duration: const Duration(milliseconds: 220),
     )
       ..addListener(_onAnimTick)
       ..addStatusListener(_onAnimStatus);
@@ -2103,49 +2410,80 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
     }
   }
 
-  void _registerTile(String id, BuildContext tileContext) {
-    _tileContexts[id] = tileContext;
-  }
-
-  void _unregisterTile(String id, BuildContext tileContext) {
-    if (_tileContexts[id] == tileContext) {
-      _tileContexts.remove(id);
-    }
-  }
-
-  (double top, double height) _gridBounds() {
-    final ro = context.findRenderObject();
-    if (ro is RenderBox && ro.hasSize && ro.attached) {
-      return (ro.localToGlobal(Offset.zero).dy, ro.size.height);
-    }
-    return (0.0, MediaQuery.sizeOf(context).height);
-  }
-
-  Set<String> _collectVisibleTileIds() {
-    final (gridTop, gridHeight) = _gridBounds();
-    final gridBottom = gridTop + gridHeight;
-    final visible = <String>{};
-    for (final entry in _tileContexts.entries) {
-      final ctx = entry.value;
-      if (!ctx.mounted) continue;
-      final ro = ctx.findRenderObject();
-      if (ro is RenderBox && ro.hasSize && ro.attached) {
-        final top = ro.localToGlobal(Offset.zero).dy;
-        final bottom = top + ro.size.height;
-        if (bottom > gridTop + 4 && top < gridBottom - 4) {
-          visible.add(entry.key);
-        }
-      }
-    }
-    return visible;
-  }
-
   void _applyCols(int nextCols) {
     ref.read(settingsNotifierProvider.notifier).update(
           (s) => widget.isAlbumGrid
               ? s.copyWith(albumGridColumns: nextCols)
               : s.copyWith(gridColumns: nextCols),
         );
+  }
+
+  double _currentScrollOffset() {
+    final sc = widget.scrollController;
+    if (sc != null && sc.hasClients) {
+      return sc.offset.clamp(0.0, double.infinity);
+    }
+    return 0.0;
+  }
+
+  double _computeTargetScrollOffset(int fromCols, int toCols) {
+    final current = _currentScrollOffset();
+    final builder = widget.targetScrollOffsetBuilder;
+    if (builder == null) return current;
+    return builder(fromCols, toCols, current).clamp(0.0, double.infinity);
+  }
+
+  void _commitTargetCols(int fromCols, int toCols) {
+    final syncBuilder = widget.targetScrollOffsetBuilder;
+    final sc = widget.scrollController;
+    final currentOffset = _currentScrollOffset();
+    final targetOffset = syncBuilder != null && sc != null && currentOffset > 0
+        ? syncBuilder(fromCols, toCols, currentOffset)
+            .clamp(0.0, double.infinity)
+        : null;
+
+    _applyCols(toCols);
+
+    if (targetOffset != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !sc!.hasClients) return;
+        final clamped = targetOffset.clamp(0.0, sc.position.maxScrollExtent);
+        if ((sc.offset - clamped).abs() > 0.5) {
+          sc.jumpTo(clamped);
+        }
+      });
+    }
+  }
+
+  void _updateCrossfadeVisual({
+    required int fromCols,
+    required int toCols,
+    required double p,
+  }) {
+    final clamped = p.clamp(0.0, 1.0);
+    final ratioToTarget = fromCols / toCols;
+    final startTargetScale = toCols / fromCols;
+    final fromScale = 1.0 + (ratioToTarget - 1.0) * clamped;
+    final toScale = startTargetScale + (1.0 - startTargetScale) * clamped;
+    final hasPreview = widget.previewBuilder != null;
+    _visual.value = _PinchVisual(
+      fromScale: fromScale,
+      fromOpacity:
+          hasPreview ? (1.0 - clamped * clamped).clamp(0.0, 1.0) : 1.0,
+      toScale: toScale,
+      toOpacity: clamped,
+    );
+  }
+
+  void _clearPreview() {
+    final hadTarget = _targetCols != null;
+    _targetCols = null;
+    _progress = 0.0;
+    _previewInitialOffset = 0.0;
+    _visual.value = const _PinchVisual();
+    if (hadTarget && mounted) {
+      setState(() {});
+    }
   }
 
   void _syncHiResPause() {
@@ -2156,119 +2494,35 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
     widget.onBusyChanged?.call(shouldPause);
   }
 
-  void _onAnimStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed) {
-      final pendingCols = _pendingZoomInCols;
-      if (pendingCols != null) {
-        _pendingZoomInCols = null;
-        if (mounted) {
-          _applyCols(pendingCols);
-          _animatePhase(
-            fromScale: 1.0 - _stepZoomInDelta,
-            toScale: 1.0,
-            durationMs: 360,
-          );
-          return;
-        }
-      }
-    }
-    if (status == AnimationStatus.completed ||
-        status == AnimationStatus.dismissed) {
-      _animFadeInStableIds = null;
-      _animStartFadeOut = 0.0;
-      _animTargetFadeOut = 0.0;
-      if (!_tileTransition.value.isIdle) {
-        _tileTransition.value = const PinchTileTransition.idle();
-      }
-      _syncHiResPause();
-    }
-  }
-
   void _onAnimTick() {
-    final curve = _pendingZoomInCols != null
-        ? Curves.easeInOutCubic
-        : Curves.easeOutCubic;
-    final t = curve.transform(_animController.value);
-    _visualScale.value =
-        _animStartScale + (_animTargetScale - _animStartScale) * t;
-
-    if (_animFadeInStableIds != null) {
-      _tileTransition.value = PinchTileTransition(
-        fadeOutProgress: 0.0,
-        keepViewportFraction: 1.0,
-        gridTop: _animGridTop,
-        gridHeight: _animGridHeight,
-        fadeInProgress: t,
-        stableIds: _animFadeInStableIds,
-      );
-    } else if (_animStartFadeOut > 0.0 || _animTargetFadeOut > 0.0) {
-      final fade =
-          _animStartFadeOut + (_animTargetFadeOut - _animStartFadeOut) * t;
-      _tileTransition.value = PinchTileTransition(
-        fadeOutProgress: fade,
-        keepViewportFraction: _animKeepFraction,
-        gridTop: _animGridTop,
-        gridHeight: _animGridHeight,
-        fadeInProgress: 1.0,
-        stableIds: null,
-      );
-    }
-  }
-
-  void _animatePhase({
-    required double fromScale,
-    required double toScale,
-    Set<String>? fadeInStableIds,
-    double fromFadeOut = 0.0,
-    double toFadeOut = 0.0,
-    double keepFraction = 1.0,
-    int durationMs = 460,
-  }) {
-    if (MediaQuery.disableAnimationsOf(context)) {
-      final pendingCols = _pendingZoomInCols;
-      _pendingZoomInCols = null;
-      if (pendingCols != null) _applyCols(pendingCols);
-      _visualScale.value = 1.0;
-      _animFadeInStableIds = null;
-      _animStartFadeOut = 0.0;
-      _animTargetFadeOut = 0.0;
-      _tileTransition.value = const PinchTileTransition.idle();
+    final t = Curves.easeOutCubic.transform(_animController.value);
+    if (_isSnappingLimit) {
+      final scale = _snapStartLimitScale + (1.0 - _snapStartLimitScale) * t;
+      _visual.value = _PinchVisual(fromScale: scale);
       return;
     }
-    final (gridTop, gridHeight) = _gridBounds();
-    _animStartScale = fromScale;
-    _animTargetScale = toScale;
-    _animFadeInStableIds = fadeInStableIds;
-    _animStartFadeOut = fromFadeOut;
-    _animTargetFadeOut = toFadeOut;
-    _animKeepFraction = keepFraction;
-    _animGridTop = gridTop;
-    _animGridHeight = gridHeight;
-    _visualScale.value = fromScale;
+    final targetCols = _targetCols;
+    if (targetCols == null) return;
+    final p = _snapStartProgress + (_snapEndProgress - _snapStartProgress) * t;
+    _progress = p;
+    _updateCrossfadeVisual(
+      fromCols: _fromColsAtPinch,
+      toCols: targetCols,
+      p: p,
+    );
+  }
 
-    if (fadeInStableIds != null) {
-      _tileTransition.value = PinchTileTransition(
-        fadeOutProgress: 0.0,
-        keepViewportFraction: 1.0,
-        gridTop: gridTop,
-        gridHeight: gridHeight,
-        fadeInProgress: 0.0,
-        stableIds: fadeInStableIds,
-      );
-    } else if (fromFadeOut > 0.0 || toFadeOut > 0.0) {
-      _tileTransition.value = PinchTileTransition(
-        fadeOutProgress: fromFadeOut,
-        keepViewportFraction: keepFraction,
-        gridTop: gridTop,
-        gridHeight: gridHeight,
-        fadeInProgress: 1.0,
-        stableIds: null,
-      );
-    } else {
-      _tileTransition.value = const PinchTileTransition.idle();
+  void _onAnimStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    if (!_isSnappingLimit &&
+        _targetCols != null &&
+        _snapEndProgress >= 1.0 &&
+        mounted) {
+      HapticFeedback.selectionClick();
+      _commitTargetCols(_fromColsAtPinch, _targetCols!);
     }
-    _animController.duration = Duration(milliseconds: durationMs);
-    _animController.forward(from: 0.0);
+    _isSnappingLimit = false;
+    _clearPreview();
     _syncHiResPause();
   }
 
@@ -2276,21 +2530,38 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
     _pointers.remove(pointer);
     if (_pointers.length < 2) {
       _baseDistance = null;
-      _steppedInGesture = false;
       _limitHapticFired = false;
-      final curScale = _visualScale.value;
-      final curFadeOut = _tileTransition.value.fadeOutProgress;
-      if (((curScale - 1.0).abs() > 0.0005 || curFadeOut > 0.002) &&
-          !_animController.isAnimating &&
-          _pendingZoomInCols == null) {
-        _animatePhase(
-          fromScale: curScale,
-          toScale: 1.0,
-          fromFadeOut: curFadeOut,
-          toFadeOut: 0.0,
-          keepFraction: _tileTransition.value.keepViewportFraction,
-          durationMs: 320,
-        );
+      if (!_animController.isAnimating) {
+        final reducedMotion = MediaQuery.disableAnimationsOf(context);
+        if (_targetCols != null) {
+          if (reducedMotion) {
+            if (_progress >= _snapThreshold) {
+              HapticFeedback.selectionClick();
+              _commitTargetCols(_fromColsAtPinch, _targetCols!);
+            }
+            _clearPreview();
+          } else {
+            final shouldCommit = _progress >= _snapThreshold;
+            _isSnappingLimit = false;
+            _snapStartProgress = _progress;
+            _snapEndProgress = shouldCommit ? 1.0 : 0.0;
+            final dist = (_snapEndProgress - _snapStartProgress).abs();
+            final ms = (130 + dist * 120).round().clamp(130, 250);
+            _animController.duration = Duration(milliseconds: ms);
+            _animController.forward(from: 0.0);
+            _syncHiResPause();
+          }
+        } else if ((_visual.value.fromScale - 1.0).abs() > 0.0005) {
+          if (reducedMotion) {
+            _visual.value = const _PinchVisual();
+          } else {
+            _isSnappingLimit = true;
+            _snapStartLimitScale = _visual.value.fromScale;
+            _animController.duration = const Duration(milliseconds: 220);
+            _animController.forward(from: 0.0);
+            _syncHiResPause();
+          }
+        }
       }
     }
     if (_pointers.isEmpty && _pinching) {
@@ -2302,14 +2573,12 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
 
   @override
   void dispose() {
-    _pendingZoomInCols = null;
     if (_hiResPaused) {
       _hiResPaused = false;
       _hiResController?.setExternalScrolling(false);
     }
     _animController.dispose();
-    _visualScale.dispose();
-    _tileTransition.dispose();
+    _visual.dispose();
     super.dispose();
   }
 
@@ -2317,140 +2586,169 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
   Widget build(BuildContext context) {
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
 
-    return PinchZoomGridScope(
-      transition: _tileTransition,
-      registerTile: _registerTile,
-      unregisterTile: _unregisterTile,
-      child: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (e) {
-          _pointers[e.pointer] = e.position;
-          if (_pointers.length >= 2) {
-            if (_pointers.length == 2) {
-              final pts = _pointers.values.toList();
-              _baseDistance = (pts[0] - pts[1]).distance;
-              _steppedInGesture = false;
-              _limitHapticFired = false;
-            }
-            if (!_pinching) {
-              _pinching = true;
-              _syncHiResPause();
-              final sc = widget.scrollController;
-              if (sc != null && sc.hasClients) {
-                sc.jumpTo(sc.offset);
+    final mainLayer = ValueListenableBuilder<_PinchVisual>(
+      valueListenable: _visual,
+      builder: (_, v, child) => FadeTransition(
+        opacity: AlwaysStoppedAnimation<double>(v.fromOpacity),
+        child: Transform.scale(
+          scale: v.fromScale,
+          alignment: Alignment.topCenter,
+          child: child,
+        ),
+      ),
+      child: widget.child,
+    );
+
+    final Widget? previewLayer =
+        (_targetCols != null && widget.previewBuilder != null)
+            ? ValueListenableBuilder<_PinchVisual>(
+                valueListenable: _visual,
+                builder: (_, v, child) => FadeTransition(
+                  opacity: AlwaysStoppedAnimation<double>(v.toOpacity),
+                  child: Transform.scale(
+                    scale: v.toScale,
+                    alignment: Alignment.topCenter,
+                    child: child,
+                  ),
+                ),
+                child: _PinchPreviewLayer(
+                  key: ValueKey<int>(_targetCols!),
+                  targetColumns: _targetCols!,
+                  initialScrollOffset: _previewInitialOffset,
+                  builder: widget.previewBuilder!,
+                ),
+              )
+            : null;
+
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (e) {
+        _pointers[e.pointer] = e.position;
+        if (_pointers.length >= 2) {
+          if (_pointers.length == 2) {
+            if (_animController.isAnimating) {
+              _animController.stop();
+              if (!_isSnappingLimit &&
+                  _targetCols != null &&
+                  _snapEndProgress >= 1.0) {
+                _commitTargetCols(_fromColsAtPinch, _targetCols!);
               }
-              widget.onPinchChanged?.call(true);
+              _isSnappingLimit = false;
+              _clearPreview();
             }
-          }
-        },
-        onPointerMove: (e) {
-          _pointers[e.pointer] = e.position;
-          if (_pointers.length == 2 &&
-              _baseDistance != null &&
-              _baseDistance! > 20 &&
-              !_steppedInGesture &&
-              _pendingZoomInCols == null) {
             final pts = _pointers.values.toList();
-            final currentDist = (pts[0] - pts[1]).distance;
-            final ratio = currentDist / _baseDistance!;
-            final settings = ref.read(settingsNotifierProvider);
-            final cols = normalizeGridColumns(
-              widget.isAlbumGrid
-                  ? settings.albumGridColumns
-                  : settings.gridColumns,
-            );
-            final idx = kGridColumnOptions.indexOf(cols);
+            _baseDistance = (pts[0] - pts[1]).distance;
+            _limitHapticFired = false;
+          }
+          if (!_pinching) {
+            _pinching = true;
+            _syncHiResPause();
+            final sc = widget.scrollController;
+            if (sc != null && sc.hasClients) {
+              sc.jumpTo(sc.offset);
+            }
+            widget.onPinchChanged?.call(true);
+          }
+        }
+      },
+      onPointerMove: (e) {
+        _pointers[e.pointer] = e.position;
+        if (_pointers.length == 2 &&
+            _baseDistance != null &&
+            _baseDistance! > 1.0 &&
+            !_animController.isAnimating) {
+          final pts = _pointers.values.toList();
+          final currentDist = (pts[0] - pts[1]).distance;
+          final ratio = currentDist / _baseDistance!;
+          final deltaPx = (currentDist - _baseDistance!).abs();
+          final settings = ref.read(settingsNotifierProvider);
+          final cols = normalizeGridColumns(
+            widget.isAlbumGrid
+                ? settings.albumGridColumns
+                : settings.gridColumns,
+          );
+          final idx = kGridColumnOptions.indexOf(cols);
 
-            if (ratio >= _zoomInThreshold && idx > 0) {
-              HapticFeedback.selectionClick();
-              _steppedInGesture = true;
-              _limitHapticFired = false;
-              final nextCols = kGridColumnOptions[idx - 1];
-              final keepFraction =
-                  ((nextCols / cols) * (nextCols / cols)).clamp(0.35, 0.80);
-              _pendingZoomInCols = nextCols;
-              // Phase 1: finish fading out exiting tiles before swapping columns.
-              _animatePhase(
-                fromScale: _visualScale.value,
-                toScale: 1.055,
-                fromFadeOut: _tileTransition.value.fadeOutProgress,
-                toFadeOut: 1.0,
-                keepFraction: keepFraction,
-                durationMs: 180,
+          if (deltaPx >= _minStepDeltaPx &&
+              ratio >= _zoomInThreshold &&
+              idx > 0) {
+            HapticFeedback.selectionClick();
+            _commitTargetCols(cols, kGridColumnOptions[idx - 1]);
+            _baseDistance = currentDist;
+            _limitHapticFired = false;
+            _clearPreview();
+          } else if (deltaPx >= _minStepDeltaPx &&
+              ratio <= _zoomOutThreshold &&
+              idx < kGridColumnOptions.length - 1) {
+            HapticFeedback.selectionClick();
+            _commitTargetCols(cols, kGridColumnOptions[idx + 1]);
+            _baseDistance = currentDist;
+            _limitHapticFired = false;
+            _clearPreview();
+          } else if (!reducedMotion) {
+            final atMinLimit = idx == 0 && ratio > 1.0;
+            final atMaxLimit =
+                idx == kGridColumnOptions.length - 1 && ratio < 1.0;
+
+            if (atMinLimit || atMaxLimit) {
+              if (_targetCols != null) _clearPreview();
+              final raw = ratio - 1.0;
+              final resisted = (raw / (1.0 + raw.abs() * 3.5)) * 0.085;
+              final targetScale =
+                  1.0 + resisted.clamp(-_maxLimitDelta, _maxLimitDelta);
+              final curScale = _visual.value.fromScale;
+              _visual.value = _PinchVisual(
+                fromScale: curScale + (targetScale - curScale) * 0.42,
               );
-            } else if (ratio <= _zoomOutThreshold &&
-                idx < kGridColumnOptions.length - 1) {
-              HapticFeedback.selectionClick();
-              _steppedInGesture = true;
+              if (!_limitHapticFired && (ratio > 1.22 || ratio < 0.80)) {
+                _limitHapticFired = true;
+                HapticFeedback.lightImpact();
+              }
+            } else {
               _limitHapticFired = false;
-              final visibleIds = _collectVisibleTileIds();
-              _applyCols(kGridColumnOptions[idx + 1]);
-              _animatePhase(
-                fromScale: 1.0 + _stepZoomOutDelta,
-                toScale: 1.0,
-                fadeInStableIds: visibleIds,
-                durationMs: 480,
-              );
-            } else if (!reducedMotion && !_animController.isAnimating) {
-              final atMinLimit = idx == 0 && ratio > 1.0;
-              final atMaxLimit =
-                  idx == kGridColumnOptions.length - 1 && ratio < 1.0;
-              final curScale = _visualScale.value;
+              int? nextCols;
+              double p = 0.0;
+              if (ratio > 1.0 && idx > 0) {
+                nextCols = kGridColumnOptions[idx - 1];
+                p = ((ratio - 1.0) / (_zoomInThreshold - 1.0)).clamp(0.0, 1.0);
+              } else if (ratio < 1.0 && idx < kGridColumnOptions.length - 1) {
+                nextCols = kGridColumnOptions[idx + 1];
+                p = ((1.0 - ratio) / (1.0 - _zoomOutThreshold)).clamp(0.0, 1.0);
+              }
 
-              if (atMinLimit || atMaxLimit) {
-                final raw = ratio - 1.0;
-                // Asymptotic rubber-band resistance at column limits.
-                final resisted = (raw / (1.0 + raw.abs() * 3.5)) * 0.085;
-                final targetScale =
-                    1.0 + resisted.clamp(-_maxLimitDelta, _maxLimitDelta);
-                _visualScale.value = curScale + (targetScale - curScale) * 0.42;
-                if (!_tileTransition.value.isIdle) {
-                  _tileTransition.value = const PinchTileTransition.idle();
+              if (nextCols != null &&
+                  (deltaPx >= _previewDeadzonePx || _targetCols != null)) {
+                if (_targetCols != nextCols || _fromColsAtPinch != cols) {
+                  _previewInitialOffset =
+                      _computeTargetScrollOffset(cols, nextCols);
+                  setState(() {
+                    _fromColsAtPinch = cols;
+                    _targetCols = nextCols;
+                  });
                 }
-                if (!_limitHapticFired && (ratio > 1.22 || ratio < 0.80)) {
-                  _limitHapticFired = true;
-                  HapticFeedback.lightImpact();
-                }
-              } else {
-                _limitHapticFired = false;
-                final targetScale = 1.0 +
-                    ((ratio - 1.0) * 0.28).clamp(-_maxLiveDelta, _maxLiveDelta);
-                _visualScale.value = curScale + (targetScale - curScale) * 0.45;
-
-                // Live fade-out of trailing tiles that will leave when zooming in.
-                if (ratio > 1.0 && idx > 0) {
-                  final nextCols = kGridColumnOptions[idx - 1];
-                  final keepFraction =
-                      ((nextCols / cols) * (nextCols / cols)).clamp(0.35, 0.80);
-                  final (gridTop, gridHeight) = _gridBounds();
-                  final targetFade = ((ratio - 1.0) / (_zoomInThreshold - 1.0))
-                      .clamp(0.0, 0.85);
-                  final curFade = _tileTransition.value.fadeOutProgress;
-                  _tileTransition.value = PinchTileTransition(
-                    fadeOutProgress: curFade + (targetFade - curFade) * 0.45,
-                    keepViewportFraction: keepFraction,
-                    gridTop: gridTop,
-                    gridHeight: gridHeight,
-                    fadeInProgress: 1.0,
-                    stableIds: null,
-                  );
-                } else if (!_tileTransition.value.isIdle) {
-                  _tileTransition.value = const PinchTileTransition.idle();
-                }
+                _progress = p;
+                _updateCrossfadeVisual(fromCols: cols, toCols: nextCols, p: p);
+              } else if (_targetCols != null) {
+                _progress = 0.0;
+                _updateCrossfadeVisual(
+                  fromCols: _fromColsAtPinch,
+                  toCols: _targetCols!,
+                  p: 0.0,
+                );
               }
             }
           }
-        },
-        onPointerUp: (e) => _onPointerRemoved(e.pointer),
-        onPointerCancel: (e) => _onPointerRemoved(e.pointer),
-        child: ValueListenableBuilder<double>(
-          valueListenable: _visualScale,
-          builder: (_, scale, child) => Transform.scale(
-            scale: scale,
-            alignment: Alignment.center,
-            child: child,
-          ),
-          child: widget.child,
+        }
+      },
+      onPointerUp: (e) => _onPointerRemoved(e.pointer),
+      onPointerCancel: (e) => _onPointerRemoved(e.pointer),
+      child: ClipRect(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            mainLayer,
+            if (previewLayer != null) previewLayer,
+          ],
         ),
       ),
     );
