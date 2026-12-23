@@ -174,4 +174,62 @@ void main() {
     );
     expect(settled.transform.getMaxScaleOnAxis(), closeTo(1.0, 0.001));
   });
+
+  testWidgets(
+      'PinchZoomGridListener works on empty space below a sparse 1-item GridView and fades on step',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await SettingsService.init();
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: PinchZoomGridListener(
+              child: GridView.builder(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                ),
+                itemCount: 1,
+                itemBuilder: (_, i) => Text('Only Item $i'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // Pinch on empty area well below the single top-row item (y=450).
+    final p1 = await tester.startGesture(const Offset(100, 450), pointer: 1);
+    final p2 = await tester.startGesture(const Offset(300, 450), pointer: 2);
+    await tester.pump();
+    await p1.moveBy(const Offset(40, 0));
+    await p2.moveBy(const Offset(-40, 0));
+    await tester.pump();
+
+    expect(container.read(settingsNotifierProvider).gridColumns, 4);
+    final fading = tester.widget<Opacity>(
+      find.descendant(
+        of: find.byType(PinchZoomGridListener),
+        matching: find.byType(Opacity),
+      ),
+    );
+    expect(fading.opacity, lessThan(1.0));
+
+    await p1.up();
+    await p2.up();
+    await tester.pumpAndSettle();
+
+    final settledOpacity = tester.widget<Opacity>(
+      find.descendant(
+        of: find.byType(PinchZoomGridListener),
+        matching: find.byType(Opacity),
+      ),
+    );
+    expect(settledOpacity.opacity, closeTo(1.0, 0.001));
+  });
 }

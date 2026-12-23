@@ -1989,42 +1989,87 @@ class PinchZoomGridListener extends ConsumerStatefulWidget {
 
 class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
     with SingleTickerProviderStateMixin {
-  static const double _maxLiveDelta = 0.04;
-  static const double _maxLimitDelta = 0.018;
-  static const double _stepSettleDelta = 0.045;
+  static const double _maxLiveDelta = 0.035;
+  static const double _maxLimitDelta = 0.016;
+  static const double _stepZoomInDelta = 0.05;
+  static const double _stepZoomOutDelta = 0.035;
+  static const double _zoomInStartOpacity = 0.25;
+  static const double _zoomOutMinOpacity = 0.42;
 
   final Map<int, Offset> _pointers = {};
   double? _baseDistance;
   bool _pinching = false;
   bool _limitHapticFired = false;
+  bool _hiResPaused = false;
+  GridHiResController? _hiResController;
 
-  late final AnimationController _scaleController;
-  final ValueNotifier<double> _visualScale = ValueNotifier<double>(1.0);
+  late final AnimationController _animController;
+  final ValueNotifier<({double scale, double opacity})> _visual =
+      ValueNotifier((scale: 1.0, opacity: 1.0));
   double _animStartScale = 1.0;
+  double _animStartOpacity = 1.0;
 
   @override
   void initState() {
     super.initState();
-    _scaleController = AnimationController(
+    _animController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 320),
-    )..addListener(_onScaleTick);
+      duration: const Duration(milliseconds: 340),
+    )
+      ..addListener(_onAnimTick)
+      ..addStatusListener(_onAnimStatus);
   }
 
-  void _onScaleTick() {
-    final t = Curves.easeOutQuart.transform(_scaleController.value);
-    _visualScale.value = _animStartScale + (1.0 - _animStartScale) * t;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = GridHiResScope.maybeOf(context);
+    if (next != _hiResController) {
+      if (_hiResPaused) {
+        _hiResController?.setExternalScrolling(false);
+        next?.setExternalScrolling(true);
+      }
+      _hiResController = next;
+    }
   }
 
-  void _animateScaleToRest(double fromScale, {int durationMs = 320}) {
+  void _syncHiResPause() {
+    final shouldPause = _pinching || _animController.isAnimating;
+    if (_hiResPaused == shouldPause) return;
+    _hiResPaused = shouldPause;
+    _hiResController?.setExternalScrolling(shouldPause);
+  }
+
+  void _onAnimStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed ||
+        status == AnimationStatus.dismissed) {
+      _syncHiResPause();
+    }
+  }
+
+  void _onAnimTick() {
+    final t = Curves.easeOutQuart.transform(_animController.value);
+    _visual.value = (
+      scale: _animStartScale + (1.0 - _animStartScale) * t,
+      opacity: _animStartOpacity + (1.0 - _animStartOpacity) * t,
+    );
+  }
+
+  void _animateToRest({
+    required double fromScale,
+    required double fromOpacity,
+    int durationMs = 340,
+  }) {
     if (MediaQuery.disableAnimationsOf(context)) {
-      _visualScale.value = 1.0;
+      _visual.value = (scale: 1.0, opacity: 1.0);
       return;
     }
     _animStartScale = fromScale;
-    _visualScale.value = fromScale;
-    _scaleController.duration = Duration(milliseconds: durationMs);
-    _scaleController.forward(from: 0.0);
+    _animStartOpacity = fromOpacity;
+    _visual.value = (scale: fromScale, opacity: fromOpacity);
+    _animController.duration = Duration(milliseconds: durationMs);
+    _animController.forward(from: 0.0);
+    _syncHiResPause();
   }
 
   void _onPointerRemoved(int pointer) {
@@ -2032,21 +2077,32 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
     if (_pointers.length < 2) {
       _baseDistance = null;
       _limitHapticFired = false;
-      if ((_visualScale.value - 1.0).abs() > 0.0005 &&
-          !_scaleController.isAnimating) {
-        _animateScaleToRest(_visualScale.value, durationMs: 260);
+      final cur = _visual.value;
+      if (((cur.scale - 1.0).abs() > 0.0005 ||
+              (cur.opacity - 1.0).abs() > 0.002) &&
+          !_animController.isAnimating) {
+        _animateToRest(
+          fromScale: cur.scale,
+          fromOpacity: cur.opacity,
+          durationMs: 280,
+        );
       }
     }
     if (_pointers.isEmpty && _pinching) {
       _pinching = false;
       widget.onPinchChanged?.call(false);
+      _syncHiResPause();
     }
   }
 
   @override
   void dispose() {
-    _scaleController.dispose();
-    _visualScale.dispose();
+    if (_hiResPaused) {
+      _hiResPaused = false;
+      _hiResController?.setExternalScrolling(false);
+    }
+    _animController.dispose();
+    _visual.dispose();
     super.dispose();
   }
 
@@ -2055,6 +2111,7 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
 
     return Listener(
+      behavior: HitTestBehavior.translucent,
       onPointerDown: (e) {
         _pointers[e.pointer] = e.position;
         if (_pointers.length >= 2) {
@@ -2065,6 +2122,7 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
           }
           if (!_pinching) {
             _pinching = true;
+            _syncHiResPause();
             final sc = widget.scrollController;
             if (sc != null && sc.hasClients) {
               sc.jumpTo(sc.offset);
@@ -2102,45 +2160,69 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
             applyCols(kGridColumnOptions[idx - 1]);
             _baseDistance = currentDist;
             _limitHapticFired = false;
-            _animateScaleToRest(1.0 - _stepSettleDelta, durationMs: 320);
+            _animateToRest(
+              fromScale: 1.0 - _stepZoomInDelta,
+              fromOpacity: _zoomInStartOpacity,
+              durationMs: 340,
+            );
           } else if (ratio < 0.72 && idx < kGridColumnOptions.length - 1) {
             HapticFeedback.selectionClick();
             applyCols(kGridColumnOptions[idx + 1]);
             _baseDistance = currentDist;
             _limitHapticFired = false;
-            _animateScaleToRest(1.0 + _stepSettleDelta, durationMs: 320);
-          } else if (!reducedMotion && !_scaleController.isAnimating) {
+            _animateToRest(
+              fromScale: 1.0 + _stepZoomOutDelta,
+              fromOpacity: _zoomOutMinOpacity,
+              durationMs: 340,
+            );
+          } else if (!reducedMotion && !_animController.isAnimating) {
             final atMinLimit = idx == 0 && ratio > 1.0;
             final atMaxLimit =
                 idx == kGridColumnOptions.length - 1 && ratio < 1.0;
+            final cur = _visual.value;
 
             if (atMinLimit || atMaxLimit) {
               final raw = ratio - 1.0;
               // Asymptotic rubber-band resistance at column limits.
-              final resisted = (raw / (1.0 + raw.abs() * 3.5)) * 0.08;
-              _visualScale.value =
+              final resisted = (raw / (1.0 + raw.abs() * 3.8)) * 0.07;
+              final targetScale =
                   1.0 + resisted.clamp(-_maxLimitDelta, _maxLimitDelta);
+              _visual.value = (
+                scale: cur.scale + (targetScale - cur.scale) * 0.35,
+                opacity: cur.opacity + (1.0 - cur.opacity) * 0.35,
+              );
               if (!_limitHapticFired && (ratio > 1.25 || ratio < 0.78)) {
                 _limitHapticFired = true;
                 HapticFeedback.lightImpact();
               }
             } else {
               _limitHapticFired = false;
-              final delta =
-                  ((ratio - 1.0) * 0.11).clamp(-_maxLiveDelta, _maxLiveDelta);
-              _visualScale.value = 1.0 + delta;
+              final targetScale = 1.0 +
+                  ((ratio - 1.0) * 0.10).clamp(-_maxLiveDelta, _maxLiveDelta);
+              // Fade out gently while pinching smaller; stay clear while pinching larger.
+              final pinchInProgress =
+                  ratio < 1.0 ? ((1.0 - ratio) / 0.28).clamp(0.0, 1.0) : 0.0;
+              final targetOpacity =
+                  1.0 - pinchInProgress * (1.0 - _zoomOutMinOpacity);
+              _visual.value = (
+                scale: cur.scale + (targetScale - cur.scale) * 0.38,
+                opacity: cur.opacity + (targetOpacity - cur.opacity) * 0.38,
+              );
             }
           }
         }
       },
       onPointerUp: (e) => _onPointerRemoved(e.pointer),
       onPointerCancel: (e) => _onPointerRemoved(e.pointer),
-      child: ValueListenableBuilder<double>(
-        valueListenable: _visualScale,
-        builder: (_, scale, child) => Transform.scale(
-          scale: scale,
-          alignment: Alignment.center,
-          child: child,
+      child: ValueListenableBuilder<({double scale, double opacity})>(
+        valueListenable: _visual,
+        builder: (_, v, child) => Opacity(
+          opacity: v.opacity.clamp(0.0, 1.0),
+          child: Transform.scale(
+            scale: v.scale,
+            alignment: Alignment.center,
+            child: child,
+          ),
         ),
         child: widget.child,
       ),

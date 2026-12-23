@@ -117,16 +117,15 @@ class _MediaGridItemState extends State<MediaGridItem> {
     final controller = _hiResController;
     if (controller == null ||
         !controller.value.active ||
+        widget.gridColumns >= 6 ||
         !controller.isTileVisibleInViewport(context)) {
       _downgradeToLowRes(triggerRebuild: true);
       return;
     }
 
     final (hiMin, hiMax) = switch (widget.gridColumns) {
-      <= 2 => (960, 1280),
-      3 => (768, 960),
-      4 => (512, 640),
-      _ => (384, 448),
+      <= 3 => (768, 960),
+      _ => (512, 640),
     };
     final targetWidth = controller.computeTargetCacheWidth(
       context,
@@ -300,13 +299,10 @@ class _MediaGridItemState extends State<MediaGridItem> {
   }
 
   Widget _buildLowResThumbnail(ColorScheme cs, BoxFit fit) {
-    final (int? cachedDecodeWidth, int rawFallbackDecodeWidth, FilterQuality quality) =
-        switch (widget.gridColumns) {
-      <= 2 => (null, 512, FilterQuality.medium),
-      3 => (448, 448, FilterQuality.medium),
-      4 => (288, 288, FilterQuality.low),
-      _ => (224, 224, FilterQuality.low),
-    };
+    // Stable decode width across columns keeps ImageCache hits at 100% during pinch zoom.
+    const int cachedDecodeWidth = 384;
+    const int rawFallbackDecodeWidth = 384;
+    const FilterQuality quality = FilterQuality.medium;
 
     // 1. Memory cache lookup.
     final mem = ThumbnailService.instance.getMemoryThumbnail(widget.item.id);
@@ -430,84 +426,86 @@ class _MediaGridItemState extends State<MediaGridItem> {
                 child: _buildThumbnail(cs),
               ),
             ),
-          if (widget.item.isVideo && widget.showBadges)
-            Positioned(
-              bottom: 4,
-              right: 4,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.black54,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  widget.item.duration != null
-                      ? MediaUtils.formatDuration(widget.item.duration!)
-                      : '▶',
-                  style: const TextStyle(
-                      color: Colors.white, fontSize: 10, height: 1.2),
-                ),
-              ),
-            ),
-          if (!widget.item.isVideo &&
-              PsdService.isPsd(widget.item.path) &&
-              widget.showBadges)
-            Positioned(
-              bottom: 4,
-              right: 4,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.black54,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: const Text(
-                  'PSD',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    height: 1.2,
-                    letterSpacing: 0.4,
+            if (widget.item.isVideo && widget.showBadges)
+              Positioned(
+                bottom: 4,
+                right: 4,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    widget.item.duration != null
+                        ? MediaUtils.formatDuration(widget.item.duration!)
+                        : '▶',
+                    style: const TextStyle(
+                        color: Colors.white, fontSize: 10, height: 1.2),
                   ),
                 ),
               ),
-            ),
-          if (widget.isSelecting)
-            Positioned.fill(
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
-                decoration: BoxDecoration(
-                  color: widget.isSelected
-                      ? cs.primary.withValues(alpha: 0.35)
-                      : Colors.transparent,
-                  border: widget.isSelected
-                      ? Border.all(color: cs.primary, width: 3)
-                      : null,
+            if (!widget.item.isVideo &&
+                PsdService.isPsd(widget.item.path) &&
+                widget.showBadges)
+              Positioned(
+                bottom: 4,
+                right: 4,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: const Text(
+                    'PSD',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      height: 1.2,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          if (widget.isSelecting)
-            Positioned(
-              top: 4,
-              left: 4,
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 120),
-                child: widget.isSelected
-                    ? CircleAvatar(
-                        key: const ValueKey('checked'),
-                        radius: 11,
-                        backgroundColor: cs.primary,
-                        child: const Icon(Icons.check,
-                            size: 14, color: Colors.white),
-                      )
-                    : CircleAvatar(
-                        key: const ValueKey('unchecked'),
-                        radius: 11,
-                        backgroundColor: Colors.black38,
-                      ),
+            if (widget.isSelecting)
+              Positioned.fill(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 120),
+                  decoration: BoxDecoration(
+                    color: widget.isSelected
+                        ? cs.primary.withValues(alpha: 0.35)
+                        : Colors.transparent,
+                    border: widget.isSelected
+                        ? Border.all(color: cs.primary, width: 3)
+                        : null,
+                  ),
+                ),
               ),
-            ),
+            if (widget.isSelecting)
+              Positioned(
+                top: 4,
+                left: 4,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 120),
+                  child: widget.isSelected
+                      ? CircleAvatar(
+                          key: const ValueKey('checked'),
+                          radius: 11,
+                          backgroundColor: cs.primary,
+                          child: const Icon(Icons.check,
+                              size: 14, color: Colors.white),
+                        )
+                      : CircleAvatar(
+                          key: const ValueKey('unchecked'),
+                          radius: 11,
+                          backgroundColor: Colors.black38,
+                        ),
+                ),
+              ),
           ],
         ),
       ),
