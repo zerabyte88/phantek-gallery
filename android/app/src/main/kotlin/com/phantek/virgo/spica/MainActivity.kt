@@ -5,11 +5,19 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterFragmentActivity() {
 
@@ -42,6 +50,34 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.phantek.gallery/secure_storage"
+        ).setMethodCallHandler { call, result ->
+            val key = call.argument<String>("key")
+            if (key.isNullOrEmpty()) {
+                result.error("INVALID_KEY", "Key cannot be empty", null)
+                return@setMethodCallHandler
+            }
+            when (call.method) {
+                "read" -> result.success(readSecureValue(key))
+                "write" -> {
+                    val value = call.argument<String>("value") ?: ""
+                    if (value.isEmpty()) {
+                        deleteSecureValue(key)
+                    } else {
+                        writeSecureValue(key, value)
+                    }
+                    result.success(true)
+                }
+                "delete" -> {
+                    deleteSecureValue(key)
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -1768,5 +1804,61 @@ class MainActivity : FlutterFragmentActivity() {
         } else if (requestCode == REQUEST_CODE_APP_LOCK) {
             finishAppLock(resultCode == Activity.RESULT_OK)
         }
+    }
+
+    private fun securePrefs() =
+        getSharedPreferences("phantek_secure_prefs", MODE_PRIVATE)
+
+    private fun getOrCreateSecureKey(): SecretKey {
+        val alias = "phantek_gallery_secure_v1"
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(alias, null) as? SecretKey)?.let { return it }
+
+        val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            alias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        keyGen.init(spec)
+        return keyGen.generateKey()
+    }
+
+    private fun writeSecureValue(key: String, value: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecureKey())
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        val combined = ByteArray(iv.size + encrypted.size)
+        System.arraycopy(iv, 0, combined, 0, iv.size)
+        System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
+        val encoded = Base64.encodeToString(combined, Base64.NO_WRAP)
+        securePrefs().edit().putString(key, encoded).apply()
+    }
+
+    private fun readSecureValue(key: String): String? {
+        val encoded = securePrefs().getString(key, null) ?: return null
+        return try {
+            val combined = Base64.decode(encoded, Base64.NO_WRAP)
+            if (combined.size <= 12) {
+                deleteSecureValue(key)
+                return null
+            }
+            val iv = combined.copyOfRange(0, 12)
+            val ciphertext = combined.copyOfRange(12, combined.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecureKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+        } catch (_: Throwable) {
+            deleteSecureValue(key)
+            null
+        }
+    }
+
+    private fun deleteSecureValue(key: String) {
+        securePrefs().edit().remove(key).apply()
     }
 }

@@ -868,8 +868,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
       endMatrix = Matrix4.identity();
     } else {
       const double targetScale = 3.0;
-      final activeId =
-          (_videos.isNotEmpty && _current < _videos.length) ? _videos[_current].id : '';
+      final activeId = (_videos.isNotEmpty && _current < _videos.length)
+          ? _videos[_current].id
+          : '';
       final (localFocal, viewportSize) = resolveViewerFocalAndSize(
         viewerKey: activeId.isNotEmpty ? _viewerKeys[activeId] : null,
         fallbackLocalPos: tapPos,
@@ -1238,8 +1239,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
       }
 
       final liveSettings = ref.read(settingsNotifierProvider);
-      final routeAnimCompleted =
-          ModalRoute.of(context)?.animation?.status == AnimationStatus.completed;
+      final routeAnimCompleted = ModalRoute.of(context)?.animation?.status ==
+          AnimationStatus.completed;
       final shouldStartNow = autoPlay ||
           _pendingManualPlay ||
           (allowDeferredAutoPlay &&
@@ -2293,6 +2294,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
 
   Future<void> _restoreItem() async {
     final item = _videos[_current];
+    final ok = await showDeleteConfirmationSheet(
+      context,
+      title: context.tr.restoreItemTitle,
+      contentText: context.tr.restoreItemConfirm(item.name),
+      isTrash: true,
+      actionLabel: context.tr.restore,
+    );
+    if (ok != true || !mounted) return;
+
     _controller?.pause();
     await ref.read(trashProvider.notifier).restore(item.id);
     ref.read(mediaListProvider.notifier).restoreItems([item.id]);
@@ -2834,15 +2844,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                                                         flightDirection:
                                                             flightDirection,
                                                         item: _videos[index],
-                                                        psdFallbackBytes:
-                                                            _psdRenderedBytes[
+                                                        psdFallbackBytes: _psdRenderedBytes[
+                                                                _videos[index]
+                                                                    .path] ??
+                                                            PsdService.instance
+                                                                .getCachedRenderedPreviewSync(
                                                                     _videos[index]
-                                                                        .path] ??
-                                                                PsdService
-                                                                    .instance
-                                                                    .getCachedRenderedPreviewSync(
-                                                                        _videos[index]
-                                                                            .path),
+                                                                        .path),
                                                         fallbackChild:
                                                             flightDirection ==
                                                                     HeroFlightDirection
@@ -4845,7 +4853,8 @@ class _BottomBarState extends State<_BottomBar> {
                       ),
                       StyledMenuAction(
                         value: 'loop',
-                        icon: widget.isLooping ? Icons.repeat_one : Icons.repeat,
+                        icon:
+                            widget.isLooping ? Icons.repeat_one : Icons.repeat,
                         label: widget.isLooping
                             ? context.tr.loopOn
                             : context.tr.loopOff,

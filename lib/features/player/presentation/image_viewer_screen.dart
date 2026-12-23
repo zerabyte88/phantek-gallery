@@ -47,8 +47,8 @@ ImageProvider screenDisplayImage(String path, [int maxDim = 1440]) {
   final mem =
       ThumbnailService.instance.getMemoryPreview(path, maxDimension: maxDim);
   if (mem != null) return MemoryImage(mem);
-  final cachedFile =
-      ThumbnailService.instance.getCachedPreviewFile(path, maxDimension: maxDim);
+  final cachedFile = ThumbnailService.instance
+      .getCachedPreviewFile(path, maxDimension: maxDim);
   if (cachedFile != null) return FileImage(cachedFile);
   return ResizeImage(
     FileImage(File(path)),
@@ -1355,18 +1355,18 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
                                   result.blocks.isEmpty) {
                                 return const SizedBox.shrink();
                               }
-                               return MangaTranslationOverlay(
-                                 result: result,
-                                 mode: _translationMode!,
-                                 fontScale: ref.watch(
-                                   settingsNotifierProvider
-                                       .select((s) => s.translationFontScale),
-                                 ),
-                                 overlayStyle: ref.watch(
-                                   settingsNotifierProvider.select(
-                                       (s) => s.translationOverlayStyle),
-                                 ),
-                               );
+                              return MangaTranslationOverlay(
+                                result: result,
+                                mode: _translationMode!,
+                                fontScale: ref.watch(
+                                  settingsNotifierProvider
+                                      .select((s) => s.translationFontScale),
+                                ),
+                                overlayStyle: ref.watch(
+                                  settingsNotifierProvider
+                                      .select((s) => s.translationOverlayStyle),
+                                ),
+                              );
                             },
                           ),
                         ),
@@ -1386,46 +1386,46 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
                     key: _viewerKeyFor('manga_${it.id}'),
                     child: InteractiveViewer(
                       key: ValueKey('manga_iv_${it.id}'),
-                    transformationController: _transformationController,
-                    minScale: 1.0,
-                    maxScale: 6.0,
-                    panEnabled: _isCurrentlyZoomed,
-                    clipBehavior: Clip.hardEdge,
-                    onInteractionStart: (details) {
-                      _zoomAnimController?.stop();
-                      if (details.pointerCount >= 2) {
-                        _isPinching = true;
-                      }
-                    },
-                    onInteractionUpdate: (details) {
-                      final scale =
-                          _transformationController.value.getMaxScaleOnAxis();
-                      final isZoomed = scale > 1.05;
-                      if (isZoomed != _isPhotoZoomed) {
-                        setState(() {
-                          _isPhotoZoomed = isZoomed;
-                        });
-                      }
-                    },
-                    onInteractionEnd: (details) {
-                      _isPinching = false;
-                      final scale =
-                          _transformationController.value.getMaxScaleOnAxis();
-                      if (scale <= 1.02) {
-                        _resetPhotoZoom();
-                      } else {
-                        final shouldDeepZoom = scale > 1.2;
-                        if ((!_isPhotoZoomed ||
-                                _isDeepZoomed != shouldDeepZoom) &&
-                            mounted) {
+                      transformationController: _transformationController,
+                      minScale: 1.0,
+                      maxScale: 6.0,
+                      panEnabled: _isCurrentlyZoomed,
+                      clipBehavior: Clip.hardEdge,
+                      onInteractionStart: (details) {
+                        _zoomAnimController?.stop();
+                        if (details.pointerCount >= 2) {
+                          _isPinching = true;
+                        }
+                      },
+                      onInteractionUpdate: (details) {
+                        final scale =
+                            _transformationController.value.getMaxScaleOnAxis();
+                        final isZoomed = scale > 1.05;
+                        if (isZoomed != _isPhotoZoomed) {
                           setState(() {
-                            _isPhotoZoomed = true;
-                            _isDeepZoomed = shouldDeepZoom;
+                            _isPhotoZoomed = isZoomed;
                           });
                         }
-                      }
-                    },
-                    child: pageContent,
+                      },
+                      onInteractionEnd: (details) {
+                        _isPinching = false;
+                        final scale =
+                            _transformationController.value.getMaxScaleOnAxis();
+                        if (scale <= 1.02) {
+                          _resetPhotoZoom();
+                        } else {
+                          final shouldDeepZoom = scale > 1.2;
+                          if ((!_isPhotoZoomed ||
+                                  _isDeepZoomed != shouldDeepZoom) &&
+                              mounted) {
+                            setState(() {
+                              _isPhotoZoomed = true;
+                              _isDeepZoomed = shouldDeepZoom;
+                            });
+                          }
+                        }
+                      },
+                      child: pageContent,
                     ),
                   );
                 },
@@ -1559,7 +1559,8 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
     return computeClampedFocalZoomMatrix(
       currentMatrix: _transformationController.value,
       localFocal: focal,
-      viewportSize: viewportSize ?? (context.size ?? MediaQuery.sizeOf(context)),
+      viewportSize:
+          viewportSize ?? (context.size ?? MediaQuery.sizeOf(context)),
       targetScale: targetScale,
     );
   }
@@ -1684,10 +1685,7 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
   }
 
   void _handoffToVideoPlayer({required bool forcePlay}) {
-    if (!mounted ||
-        _didHandoffToVideo ||
-        _isMangaMode ||
-        _isDismissing.value) {
+    if (!mounted || _didHandoffToVideo || _isMangaMode || _isDismissing.value) {
       return;
     }
     if (_current < 0 || _current >= widget.items.length) return;
@@ -2078,6 +2076,15 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
 
   Future<void> _restoreCurrentItem() async {
     final item = _currentItem;
+    final ok = await showDeleteConfirmationSheet(
+      context,
+      title: context.tr.restoreItemTitle,
+      contentText: context.tr.restoreItemConfirm(item.name),
+      isTrash: true,
+      actionLabel: context.tr.restore,
+    );
+    if (ok != true || !mounted) return;
+
     await ref.read(trashProvider.notifier).restore(item.id);
     ref.read(mediaListProvider.notifier).restoreItems([item.id]);
     ref.read(mediaListProvider.notifier).refresh();
@@ -2588,17 +2595,16 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
                                                               _transformationController,
                                                           minScale: 1.0,
                                                           maxScale: 8.0,
-                                                          panEnabled:
-                                                              !it.isVideo &&
-                                                                  _isCurrentlyZoomed &&
-                                                                  (_psdLoadError[
-                                                                          it.path] !=
-                                                                      true),
+                                                          panEnabled: !it
+                                                                  .isVideo &&
+                                                              _isCurrentlyZoomed &&
+                                                              (_psdLoadError[it
+                                                                      .path] !=
+                                                                  true),
                                                           scaleEnabled: !it
                                                                   .isVideo &&
-                                                              (!PsdService
-                                                                      .isPsd(it
-                                                                          .path) ||
+                                                              (!PsdService.isPsd(it
+                                                                      .path) ||
                                                                   (_psdRenderedBytes[it
                                                                               .path] !=
                                                                           null &&
@@ -2669,15 +2675,14 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
                                                                 children: [
                                                                   Hero(
                                                                     tag: it.id,
-                                                                    flightShuttleBuilder:
-                                                                        (
+                                                                    flightShuttleBuilder: (
                                                                       flightContext,
                                                                       animation,
                                                                       flightDirection,
                                                                       fromHeroContext,
                                                                       toHeroContext,
                                                                     ) =>
-                                                                            _buildHeroShuttle(
+                                                                        _buildHeroShuttle(
                                                                       animation:
                                                                           animation,
                                                                       flightDirection:
@@ -2685,10 +2690,11 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
                                                                       id: it.id,
                                                                       path: it
                                                                           .path,
-                                                                      psdFallbackBytes:
-                                                                          _psdRenderedBytes[
-                                                                                  it.path] ??
-                                                                              PsdService.instance.getCachedRenderedPreviewSync(it.path),
+                                                                      psdFallbackBytes: _psdRenderedBytes[it
+                                                                              .path] ??
+                                                                          PsdService
+                                                                              .instance
+                                                                              .getCachedRenderedPreviewSync(it.path),
                                                                       fallbackChild: flightDirection ==
                                                                               HeroFlightDirection
                                                                                   .push
@@ -2704,7 +2710,8 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
                                                                   ),
                                                                   if (_translationMode !=
                                                                           null &&
-                                                                      !it.isVideo &&
+                                                                      !it
+                                                                          .isVideo &&
                                                                       !PsdService
                                                                           .isPsd(it
                                                                               .path))
@@ -2713,34 +2720,27 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
                                                                       child: ValueListenableBuilder<
                                                                           TranslationResult?>(
                                                                         valueListenable:
-                                                                            _translationCoordinator
-                                                                                .getResultNotifier(it.path),
-                                                                        builder:
-                                                                            (context,
-                                                                                result,
-                                                                                _) {
-                                                                          if (result ==
-                                                                                  null ||
-                                                                              !result
-                                                                                  .isSuccess ||
-                                                                              result
-                                                                                  .blocks
-                                                                                  .isEmpty) {
-                                                                            return const SizedBox
-                                                                                .shrink();
+                                                                            _translationCoordinator.getResultNotifier(it.path),
+                                                                        builder: (context,
+                                                                            result,
+                                                                            _) {
+                                                                          if (result == null ||
+                                                                              !result.isSuccess ||
+                                                                              result.blocks.isEmpty) {
+                                                                            return const SizedBox.shrink();
                                                                           }
                                                                           return MangaTranslationOverlay(
                                                                             result:
                                                                                 result,
                                                                             mode:
                                                                                 _translationMode!,
-                                                                            fontScale: ref.watch(
-                                                                              settingsNotifierProvider.select(
-                                                                                  (s) => s.translationFontScale),
+                                                                            fontScale:
+                                                                                ref.watch(
+                                                                              settingsNotifierProvider.select((s) => s.translationFontScale),
                                                                             ),
-                                                                            overlayStyle: ref.watch(
-                                                                              settingsNotifierProvider.select(
-                                                                                  (s) => s.translationOverlayStyle),
+                                                                            overlayStyle:
+                                                                                ref.watch(
+                                                                              settingsNotifierProvider.select((s) => s.translationOverlayStyle),
                                                                             ),
                                                                           );
                                                                         },

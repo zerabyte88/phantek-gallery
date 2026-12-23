@@ -1,13 +1,8 @@
-// SPDX-License-Identifier: MIT
-// Copyright (C) 2026 zerabyte88
-
 import 'package:flutter/material.dart';
 import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/models/settings_model.dart';
 import '../../../../core/widgets/bouncy_tap.dart';
 
-/// Extension pembantu untuk memastikan akses getter `themeMode*` tersedia
-/// secara langsung pada [AppLocalizations].
 extension ModernThemeGridLocalizationsX on AppLocalizations {
   String get themeModeSystem => themeModeLabel(AppThemeMode.system);
   String get themeModeCleanLight => themeModeLabel(AppThemeMode.cleanLight);
@@ -18,7 +13,6 @@ extension ModernThemeGridLocalizationsX on AppLocalizations {
   String get themeModeSakura => themeModeLabel(AppThemeMode.amoledSakura);
 }
 
-/// Data representasi satu kartu tema di dalam grid.
 class _ThemeItem {
   const _ThemeItem({
     required this.mode,
@@ -35,11 +29,7 @@ class _ThemeItem {
   final String badge;
 }
 
-/// Widget Grid Tema Modern mengadopsi standar visual & arsitektur dari Phantek Video Toolkit Vega.
-///
-/// Terdiri dari 2 baris kartu tema:
-/// - Baris 1: 3 kartu tema statis / sistem (System, Clean Light, AMOLED Pure)
-/// - Baris 2: 4 kartu tema animated / live (Snowfall, Sunlight, Midnight, Sakura)
+/// 2-row theme selector (static/system themes on top, animated themes below).
 class ModernThemeGrid extends StatelessWidget {
   const ModernThemeGrid({
     super.key,
@@ -113,7 +103,6 @@ class ModernThemeGrid extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Baris 1: Static / System Themes (3 kartu)
         Row(
           children: [
             for (int i = 0; i < staticThemes.length; i++) ...[
@@ -129,7 +118,6 @@ class ModernThemeGrid extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        // Baris 2: Live / Animated Themes (4 kartu)
         Row(
           children: [
             for (int i = 0; i < animatedThemes.length; i++) ...[
@@ -149,7 +137,6 @@ class ModernThemeGrid extends StatelessWidget {
   }
 }
 
-/// Kartu tema individu dengan visual and feel khas Phantek Video Toolkit Vega.
 class _ThemeCard extends StatelessWidget {
   const _ThemeCard({
     required this.item,

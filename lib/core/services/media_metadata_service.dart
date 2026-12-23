@@ -49,13 +49,6 @@ class MediaMetadata {
   final int? audioChannels;
   final int? audioSampleRate;
 
-  bool get hasCameraExif =>
-      (camera != null && camera!.isNotEmpty) ||
-      iso != null ||
-      aperture != null ||
-      shutterSpeed != null ||
-      focalLength != null;
-
   factory MediaMetadata.fromMap(Map<dynamic, dynamic> map) {
     int? asInt(String k) {
       final v = map[k];

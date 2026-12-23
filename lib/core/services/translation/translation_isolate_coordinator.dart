@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: MIT
-// Copyright (C) 2026 zerabyte88
-
 import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/foundation.dart';

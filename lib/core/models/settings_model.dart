@@ -9,10 +9,20 @@ import '../enums/video_double_tap_action.dart';
 import '../localization/app_language.dart';
 import '../services/translation/translation_models.dart';
 
-/// Application-wide user preferences – stored locally via SettingsService.
+const kGridColumnOptions = <int>[3, 4, 6, 8];
+
+/// Snaps legacy/out-of-range column counts to [kGridColumnOptions].
+int normalizeGridColumns(int value) {
+  if (value <= 3) return 3;
+  if (value == 4) return 4;
+  if (value <= 6) return 6;
+  return 8;
+}
+
 class SettingsModel extends Equatable {
   const SettingsModel({
     this.themeMode = AppThemeMode.system,
+    this.animateHeaderTitle = true,
     this.language = AppLanguage.en,
     this.gridColumns = 3,
     this.albumGridColumns = 3,
@@ -50,12 +60,9 @@ class SettingsModel extends Equatable {
   });
 
   final AppThemeMode themeMode;
+  final bool animateHeaderTitle;
   final AppLanguage language;
-
-  /// Number of grid columns in the gallery view (2–5).
   final int gridColumns;
-
-  /// Number of grid columns in the albums view (2–5).
   final int albumGridColumns;
 
   /// Show video/photo count badges on album thumbnails.
@@ -127,16 +134,9 @@ class SettingsModel extends Equatable {
   /// Background duration in seconds before App Lock re-engages (0 = immediate).
   final int appLockTimeoutSeconds;
 
-  /// Server URL for OpenAI-compatible Local AI / LM Studio translation server.
   final String lmStudioServerUrl;
-
-  /// Optional API Key / Bearer token for LM Studio / Local AI server.
   final String lmStudioApiKey;
-
-  /// Model name / identifier on LM Studio / Local AI server.
   final String lmStudioModel;
-
-  /// Active translation engine (Local AI / LM Studio).
   final TranslationEngineType translationEngineType;
 
   /// Default source language for manga translation (Japanese, Chinese, Korean, Auto).
@@ -150,6 +150,7 @@ class SettingsModel extends Equatable {
 
   Map<String, dynamic> toMap() => {
         'themeMode': themeMode.name,
+        'animateHeaderTitle': animateHeaderTitle,
         'language': language.name,
         'gridColumns': gridColumns,
         'albumGridColumns': albumGridColumns,
@@ -197,12 +198,14 @@ class SettingsModel extends Equatable {
         (e) => e.name == map['themeMode'],
         orElse: () => AppThemeMode.system,
       ),
+      animateHeaderTitle: map['animateHeaderTitle'] as bool? ?? true,
       language: AppLanguage.values.firstWhere(
         (e) => e.name == map['language'],
         orElse: () => AppLanguage.en,
       ),
-      gridColumns: map['gridColumns'] as int? ?? 3,
-      albumGridColumns: map['albumGridColumns'] as int? ?? 3,
+      gridColumns: normalizeGridColumns(map['gridColumns'] as int? ?? 3),
+      albumGridColumns:
+          normalizeGridColumns(map['albumGridColumns'] as int? ?? 3),
       showBadges: map['showBadges'] as bool? ?? true,
       keepScreenOn: map['keepScreenOn'] as bool? ?? false,
       enableTrash: map['enableTrash'] as bool? ?? true,
@@ -270,6 +273,7 @@ class SettingsModel extends Equatable {
 
   SettingsModel copyWith({
     AppThemeMode? themeMode,
+    bool? animateHeaderTitle,
     AppLanguage? language,
     int? gridColumns,
     int? albumGridColumns,
@@ -307,9 +311,11 @@ class SettingsModel extends Equatable {
   }) {
     return SettingsModel(
       themeMode: themeMode ?? this.themeMode,
+      animateHeaderTitle: animateHeaderTitle ?? this.animateHeaderTitle,
       language: language ?? this.language,
-      gridColumns: gridColumns ?? this.gridColumns,
-      albumGridColumns: albumGridColumns ?? this.albumGridColumns,
+      gridColumns: normalizeGridColumns(gridColumns ?? this.gridColumns),
+      albumGridColumns:
+          normalizeGridColumns(albumGridColumns ?? this.albumGridColumns),
       showBadges: showBadges ?? this.showBadges,
       keepScreenOn: keepScreenOn ?? this.keepScreenOn,
       enableTrash: enableTrash ?? this.enableTrash,
@@ -353,6 +359,7 @@ class SettingsModel extends Equatable {
   @override
   List<Object?> get props => [
         themeMode,
+        animateHeaderTitle,
         language,
         gridColumns,
         albumGridColumns,

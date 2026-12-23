@@ -492,38 +492,32 @@ void main() {
       await tester.tap(find.text('Grid Columns'));
       await tester.pumpAndSettle();
 
-      // Dialog opens showing options
       expect(find.text('Select Grid Columns'), findsOneWidget);
-      expect(find.text('2 columns'), findsOneWidget);
+      expect(find.text('6 columns'), findsOneWidget);
       expect(find.text('4 columns'), findsOneWidget);
-      expect(find.text('5 columns'), findsOneWidget);
+      expect(find.text('8 columns'), findsOneWidget);
 
-      // Select "4 columns"
       await tester.tap(find.text('4 columns'));
       await tester.pumpAndSettle();
 
-      // Dialog closes and subtitle updates to "4 columns"
       expect(find.text('Select Grid Columns'), findsNothing);
       expect(find.text('4 columns'), findsOneWidget);
 
-      // Verify Albums Grid Columns tile is visible with default "3 columns"
       expect(find.text('Albums Grid Columns'), findsOneWidget);
 
-      // Tap Albums Grid Columns tile to open dialog
+      await tester.ensureVisible(find.text('Albums Grid Columns'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Albums Grid Columns'));
       await tester.pumpAndSettle();
 
-      // Dialog opens showing options
       expect(find.text('Select Albums Grid Columns'), findsOneWidget);
-      expect(find.text('2 columns'), findsOneWidget);
+      expect(find.text('6 columns'), findsOneWidget);
 
-      // Select "2 columns"
-      await tester.tap(find.text('2 columns'));
+      await tester.tap(find.text('6 columns'));
       await tester.pumpAndSettle();
 
-      // Dialog closes and subtitle updates
       expect(find.text('Select Albums Grid Columns'), findsNothing);
-      expect(find.text('2 columns'), findsOneWidget);
+      expect(find.text('6 columns'), findsOneWidget);
     });
 
     test('AppThemeMode labels and AppTheme amoled definitions', () {
@@ -2074,15 +2068,13 @@ void main() {
       expect(find.text('Bahasa'), findsOneWidget);
       expect(find.text('Tampilan'), findsOneWidget);
 
-      // Open Excluded Folders dialog (now localized to 'Folder yang Dikecualikan')
-      final excludedTile = find.text('Folder yang Dikecualikan');
+      final excludedTile = find.text('Folder Dikecualikan');
       await tester.scrollUntilVisible(excludedTile, 200);
       await tester.pumpAndSettle();
       await tester.tap(excludedTile);
       await tester.pumpAndSettle();
 
-      // Dialog should display file manager selection button
-      expect(find.text('Pilih lewat File Manager'), findsOneWidget);
+      expect(find.text('Pilih dari File Manager'), findsOneWidget);
     });
 
     testWidgets(
@@ -2118,8 +2110,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Scroll to Manga Translation section and LM Studio configuration tile
-      final lmStudioTile = find.text('Local AI Server Configuration');
+      final lmStudioTile = find.text('OpenAI-Compatible API');
       await tester.scrollUntilVisible(
         lmStudioTile,
         200,
@@ -2789,11 +2780,11 @@ void main() {
       expect(idLoc.aToZ, 'A ke Z');
       expect(idLoc.zToA, 'Z ke A');
       expect(idLoc.videoDoubleTapActionLabel(VideoDoubleTapAction.smart),
-          'Cerdas (Seek di tepi, Zoom di tengah)');
+          'Pintar (Lompat di tepi, Zoom di tengah)');
       expect(idLoc.videoDoubleTapActionLabel(VideoDoubleTapAction.seekOnly),
-          'Hanya Seek (Mundur / Maju)');
+          'Lompat Saja (Mundur / Maju)');
       expect(idLoc.videoDoubleTapActionLabel(VideoDoubleTapAction.zoomOnly),
-          'Hanya Zoom (Perbesar / Normal)');
+          'Zoom Saja (Perbesar / Reset)');
     });
 
     test('Media viewer seamless system UI gradient and immersive mode rules',

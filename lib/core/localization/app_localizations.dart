@@ -56,6 +56,8 @@ class AppLocalizations {
   String get gridAndLayout => _t('gridAndLayout');
   String get displayAndSlideshow => _t('displayAndSlideshow');
   String get theme => _t('theme');
+  String get headerAnimation => _t('headerAnimation');
+  String get headerAnimationSubtitle => _t('headerAnimationSubtitle');
   String get language => _t('language');
   String get chooseLanguage => _t('chooseLanguage');
   String get gridColumns => _t('gridColumns');
@@ -186,6 +188,8 @@ class AppLocalizations {
   String get trashRetentionNote => _t('trashRetentionNote');
   String get noRecentlyDeleted => _t('noRecentlyDeleted');
   String get permanentlyDeleteAllTitle => _t('permanentlyDeleteAllTitle');
+  String get restoreAllTitle => _t('restoreAllTitle');
+  String get restoreItemTitle => _t('restoreItemTitle');
   String get allFilesGranted => _t('allFilesGranted');
   String get allFilesNotGranted => _t('allFilesNotGranted');
   String get supportedLanguagesCount => _t('supportedLanguagesCount');
@@ -202,10 +206,6 @@ class AppLocalizations {
   String get selectAlbumsGridColumns => _t('selectAlbumsGridColumns');
   String get chooseThumbnailDensity => _t('chooseThumbnailDensity');
   String get chooseAlbumDensity => _t('chooseAlbumDensity');
-  String get largeComfortableView => _t('largeComfortableView');
-  String get standardBalanced => _t('standardBalanced');
-  String get compactDetailedView => _t('compactDetailedView');
-  String get denseHighCapacity => _t('denseHighCapacity');
   String get aboutApp => _t('aboutApp');
   String get appVersion => _t('appVersion');
   String get buildNumberLabel => _t('buildNumberLabel');
@@ -334,6 +334,16 @@ class AppLocalizations {
     }
     return _t('permanentlyDeleteCountTitle').replaceAll('{count}', '$count');
   }
+
+  String restoreCountTitle(int count) {
+    if (count == 1 && _dict.containsKey('restoreCountTitleSingular')) {
+      return _dict['restoreCountTitleSingular']!;
+    }
+    return _t('restoreCountTitle').replaceAll('{count}', '$count');
+  }
+
+  String restoreItemConfirm(String name) =>
+      _t('restoreItemConfirm').replaceAll('{name}', name);
 
   String moveToTrashConfirm(String name) =>
       _t('moveToTrashConfirm').replaceAll('{name}', name);

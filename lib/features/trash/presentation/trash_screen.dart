@@ -129,11 +129,24 @@ class _TrashScreenState extends ConsumerState<TrashScreen> {
   Future<void> _restoreSelected(List<TrashItem> all) async {
     final toRestore = all.where((e) => _selected.contains(e.id)).toList();
     if (toRestore.isEmpty) return;
+    final count = toRestore.length;
+    final allSelected = count == all.length;
+    final title = allSelected
+        ? context.tr.restoreAllTitle
+        : context.tr.restoreCountTitle(count);
+
+    final ok = await showDeleteConfirmationSheet(
+      context,
+      title: title,
+      contentText: '',
+      isTrash: true,
+      actionLabel: context.tr.restore,
+    );
+    if (ok != true || !mounted) return;
 
     for (final item in toRestore) {
       await ref.read(trashProvider.notifier).restore(item.id);
     }
-    final count = toRestore.length;
     _clearSelection();
     ref
         .read(mediaListProvider.notifier)

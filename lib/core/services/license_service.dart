@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: MIT
-// Copyright (C) 2026 zerabyte88
-
 import 'package:flutter/foundation.dart';
 
 /// Registers custom application and native component licenses in Flutter's [LicenseRegistry].

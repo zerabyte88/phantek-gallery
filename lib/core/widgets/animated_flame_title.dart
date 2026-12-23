@@ -1,13 +1,10 @@
-// SPDX-License-Identifier: MIT
-// Copyright (C) 2026 zerabyte88
-
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/settings_model.dart';
 import '../providers/settings_provider.dart';
 
-/// A sleek AppBar title widget wrapped in a dynamic, theme-reactive animated border.
+/// AppBar title with optional animated theme border.
 class AnimatedFlameTitle extends ConsumerStatefulWidget {
   final String title;
 
@@ -25,6 +22,7 @@ class _AnimatedFlameTitleState extends ConsumerState<AnimatedFlameTitle>
   late final AnimationController _controller;
   bool _isAppActive = true;
   bool _isRouteCurrent = true;
+  bool _isAnimationEnabled = true;
 
   // Snowfall (Snow Blue)
   static const _darkColors = [
@@ -86,6 +84,7 @@ class _AnimatedFlameTitleState extends ConsumerState<AnimatedFlameTitle>
     super.initState();
     final ls = WidgetsBinding.instance.lifecycleState;
     _isAppActive = ls == null || ls == AppLifecycleState.resumed;
+    _isAnimationEnabled = ref.read(settingsNotifierProvider).animateHeaderTitle;
     WidgetsBinding.instance.addObserver(this);
     _controller = AnimationController(
       vsync: this,
@@ -108,7 +107,8 @@ class _AnimatedFlameTitleState extends ConsumerState<AnimatedFlameTitle>
   }
 
   void _syncAnimationPlayback() {
-    final shouldAnimate = _isAppActive && _isRouteCurrent;
+    final shouldAnimate =
+        _isAppActive && _isRouteCurrent && _isAnimationEnabled;
     if (shouldAnimate) {
       if (!_controller.isAnimating) {
         _controller.repeat();
@@ -132,6 +132,17 @@ class _AnimatedFlameTitleState extends ConsumerState<AnimatedFlameTitle>
     final theme = Theme.of(context);
     final themeMode = ref.watch(
       settingsNotifierProvider.select((s) => s.themeMode),
+    );
+    final animateHeaderTitle = ref.watch(
+      settingsNotifierProvider.select((s) => s.animateHeaderTitle),
+    );
+
+    ref.listen<bool>(
+      settingsNotifierProvider.select((s) => s.animateHeaderTitle),
+      (_, enabled) {
+        _isAnimationEnabled = enabled;
+        _syncAnimationPlayback();
+      },
     );
 
     final effectiveMode = switch (themeMode) {
@@ -197,44 +208,61 @@ class _AnimatedFlameTitleState extends ConsumerState<AnimatedFlameTitle>
       ),
     );
 
+    final pillContent = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        color: theme.colorScheme.surface.withValues(alpha: 0.85),
+        border: animateHeaderTitle
+            ? null
+            : Border.all(
+                color: colors.first.withValues(alpha: 0.35),
+                width: 1.2,
+              ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (animateHeaderTitle)
+            AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) {
+                final iconColor = Color.lerp(
+                  iconStartColor,
+                  iconEndColor,
+                  (math.sin(_controller.value * 2 * math.pi) + 1) / 2,
+                );
+                return Icon(
+                  icon,
+                  size: 17,
+                  color: iconColor,
+                );
+              },
+            )
+          else
+            Icon(
+              icon,
+              size: 17,
+              color: iconStartColor,
+            ),
+          const SizedBox(width: 6),
+          staticText,
+        ],
+      ),
+    );
+
     return RepaintBoundary(
       child: FittedBox(
         fit: BoxFit.scaleDown,
-        child: CustomPaint(
-          painter: _FlameBorderPainter(
-            progress: _controller,
-            colors: colors,
-          ),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
-              color: theme.colorScheme.surface.withValues(alpha: 0.85),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AnimatedBuilder(
-                  animation: _controller,
-                  builder: (context, _) {
-                    final iconColor = Color.lerp(
-                      iconStartColor,
-                      iconEndColor,
-                      (math.sin(_controller.value * 2 * math.pi) + 1) / 2,
-                    );
-                    return Icon(
-                      icon,
-                      size: 17,
-                      color: iconColor,
-                    );
-                  },
+        child: animateHeaderTitle
+            ? CustomPaint(
+                painter: _FlameBorderPainter(
+                  progress: _controller,
+                  colors: colors,
                 ),
-                const SizedBox(width: 6),
-                staticText,
-              ],
-            ),
-          ),
-        ),
+                child: pillContent,
+              )
+            : pillContent,
       ),
     );
   }
@@ -252,8 +280,9 @@ class _FlameBorderPainter extends CustomPainter {
   _FlameBorderPainter({
     required this.progress,
     required this.colors,
-  })  : _glowColors =
-            colors.map((c) => c.withValues(alpha: 0.48)).toList(growable: false),
+  })  : _glowColors = colors
+            .map((c) => c.withValues(alpha: 0.48))
+            .toList(growable: false),
         super(repaint: progress);
 
   @override
@@ -262,7 +291,6 @@ class _FlameBorderPainter extends CustomPainter {
     final rrect = RRect.fromRectAndRadius(rect, _rrectRadius);
     final rotation = GradientRotation(progress.value * 2 * math.pi);
 
-    // 1. Vibrant outer glow
     final glowPaint = Paint()
       ..shader = SweepGradient(
         colors: _glowColors,
@@ -274,7 +302,6 @@ class _FlameBorderPainter extends CustomPainter {
 
     canvas.drawRRect(rrect, glowPaint);
 
-    // 2. Sharp vibrant core border
     final borderPaint = Paint()
       ..shader = SweepGradient(
         colors: colors,

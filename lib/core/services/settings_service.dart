@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/settings_model.dart';
 import '../enums/sort_option.dart';
@@ -11,9 +14,9 @@ import '../enums/video_double_tap_action.dart';
 import '../localization/app_language.dart';
 import 'translation/translation_models.dart';
 
-/// Keys used in SharedPreferences.
 class _K {
   static const themeMode = 'themeMode';
+  static const animateHeaderTitle = 'animateHeaderTitle';
   static const language = 'language';
   static const gridColumns = 'gridColumns';
   static const albumGridColumns = 'albumGridColumns';
@@ -52,7 +55,16 @@ class _K {
 
 /// Typed SharedPreferences wrapper; call [SettingsService.init()] before use.
 class SettingsService {
-  SettingsService._(this._prefs);
+  SettingsService._(this._prefs, this._cachedApiKey);
+
+  static const _secureChannel =
+      MethodChannel('com.phantek.gallery/secure_storage');
+
+  @visibleForTesting
+  static bool debugForceSecureChannel = false;
+
+  static bool get _secureStorageSupported =>
+      Platform.isAndroid || debugForceSecureChannel;
 
   static SettingsService? _instance;
   static bool get hasInstance => _instance != null;
@@ -62,14 +74,58 @@ class SettingsService {
   }
 
   final SharedPreferences _prefs;
+  String _cachedApiKey;
 
   static Future<SettingsService> init() async {
     final prefs = await SharedPreferences.getInstance();
-    _instance = SettingsService._(prefs);
+    var apiKey = await _readSecure(_K.lmStudioApiKey);
+    final legacyKey = prefs.getString(_K.lmStudioApiKey);
+
+    if (apiKey != null) {
+      if (legacyKey != null) {
+        await prefs.remove(_K.lmStudioApiKey);
+      }
+    } else if (legacyKey != null && legacyKey.isNotEmpty) {
+      apiKey = legacyKey;
+      final migrated = await _writeSecure(_K.lmStudioApiKey, legacyKey);
+      if (migrated) {
+        await prefs.remove(_K.lmStudioApiKey);
+      }
+    }
+
+    _instance = SettingsService._(prefs, apiKey ?? '');
     return _instance!;
   }
 
-  // ── Read ──────────────────────────────────────────────────────────────────
+  static Future<String?> _readSecure(String key) async {
+    if (!_secureStorageSupported) return null;
+    try {
+      return await _secureChannel.invokeMethod<String>('read', {'key': key});
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  static Future<bool> _writeSecure(String key, String value) async {
+    if (!_secureStorageSupported) return false;
+    try {
+      if (value.isEmpty) {
+        await _secureChannel.invokeMethod<bool>('delete', {'key': key});
+      } else {
+        await _secureChannel.invokeMethod<bool>(
+          'write',
+          {'key': key, 'value': value},
+        );
+      }
+      return true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
 
   SettingsModel get settings {
     final rawTheme = _prefs.getString(_K.themeMode);
@@ -80,9 +136,11 @@ class SettingsService {
     };
     return SettingsModel(
       themeMode: themeMode,
+      animateHeaderTitle: _prefs.getBool(_K.animateHeaderTitle) ?? true,
       language: _readEnum(_K.language, AppLanguage.values, AppLanguage.en),
-      gridColumns: _prefs.getInt(_K.gridColumns) ?? 3,
-      albumGridColumns: _prefs.getInt(_K.albumGridColumns) ?? 3,
+      gridColumns: normalizeGridColumns(_prefs.getInt(_K.gridColumns) ?? 3),
+      albumGridColumns:
+          normalizeGridColumns(_prefs.getInt(_K.albumGridColumns) ?? 3),
       showBadges: _prefs.getBool(_K.showBadges) ?? true,
       keepScreenOn: _prefs.getBool(_K.keepScreenOn) ?? false,
       enableTrash: _prefs.getBool(_K.enableTrash) ?? true,
@@ -116,7 +174,7 @@ class SettingsService {
       appLockTimeoutSeconds: _prefs.getInt(_K.appLockTimeoutSeconds) ?? 0,
       lmStudioServerUrl: _prefs.getString(_K.lmStudioServerUrl) ??
           'http://192.168.1.2:1234/v1',
-      lmStudioApiKey: _prefs.getString(_K.lmStudioApiKey) ?? '',
+      lmStudioApiKey: _cachedApiKey,
       lmStudioModel: _prefs.getString(_K.lmStudioModel) ?? '',
       translationEngineType: _readEnum(
         _K.translationEngineType,
@@ -138,11 +196,11 @@ class SettingsService {
     );
   }
 
-  // ── Write ─────────────────────────────────────────────────────────────────
-
   Future<void> save(SettingsModel model) async {
+    _cachedApiKey = model.lmStudioApiKey;
     await Future.wait([
       _prefs.setString(_K.themeMode, model.themeMode.name),
+      _prefs.setBool(_K.animateHeaderTitle, model.animateHeaderTitle),
       _prefs.setString(_K.language, model.language.name),
       _prefs.setInt(_K.gridColumns, model.gridColumns),
       _prefs.setInt(_K.albumGridColumns, model.albumGridColumns),
@@ -172,7 +230,8 @@ class SettingsService {
       _prefs.setBool(_K.appLockEnabled, model.appLockEnabled),
       _prefs.setInt(_K.appLockTimeoutSeconds, model.appLockTimeoutSeconds),
       _prefs.setString(_K.lmStudioServerUrl, model.lmStudioServerUrl),
-      _prefs.setString(_K.lmStudioApiKey, model.lmStudioApiKey),
+      _writeSecure(_K.lmStudioApiKey, model.lmStudioApiKey),
+      _prefs.remove(_K.lmStudioApiKey),
       _prefs.setString(_K.lmStudioModel, model.lmStudioModel),
       _prefs.setString(
           _K.translationEngineType, model.translationEngineType.name),
@@ -187,19 +246,11 @@ class SettingsService {
 
   Future<void> reset() => save(const SettingsModel());
 
-  Future<void> setLmStudioServerUrl(String url) async {
-    await _prefs.setString(_K.lmStudioServerUrl, url);
-  }
-
   Future<void> setLmStudioApiKey(String key) async {
-    await _prefs.setString(_K.lmStudioApiKey, key);
+    _cachedApiKey = key;
+    await _writeSecure(_K.lmStudioApiKey, key);
+    await _prefs.remove(_K.lmStudioApiKey);
   }
-
-  Future<void> setLmStudioModel(String model) async {
-    await _prefs.setString(_K.lmStudioModel, model);
-  }
-
-  // ── Video Resume Position ──────────────────────────────────────────────────
 
   String _posKey(String path) {
     final normalized = path.replaceAll(r'\', '/');
@@ -252,8 +303,6 @@ class SettingsService {
     _prefs.remove('playback_pos_${path.hashCode}');
   }
 
-  // ── PSD Layer Visibility Persistence ────────────────────────────────────────
-
   String _psdLayerKey(String path) {
     final normalized = path.replaceAll(r'\', '/').toLowerCase();
     return 'psd_hidden_layers_${normalized.hashCode}';
@@ -280,8 +329,6 @@ class SettingsService {
     final key = _psdLayerKey(path);
     await _prefs.remove(key);
   }
-
-  // ── Helpers ───────────────────────────────────────────────────────────────
 
   T _readEnum<T extends Enum>(String key, List<T> values, T fallback) {
     final name = _prefs.getString(key);

@@ -62,6 +62,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
   Timer? _searchDebounce;
   final Set<String> _selected = {};
   bool _selecting = false;
+  bool _isPinching = false;
   bool _isSearching = false;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
@@ -211,6 +212,14 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
       }
     }
     return _memoizedAll;
+  }
+
+  void _setPinching(bool pinching) {
+    if (_isPinching == pinching) return;
+    if (pinching && _pageController.hasClients) {
+      _pageController.jumpTo(_pageController.offset);
+    }
+    setState(() => _isPinching = pinching);
   }
 
   @override
@@ -883,8 +892,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
                                                     TextEditingValue>(
                                                   valueListenable:
                                                       _searchController,
-                                                  builder:
-                                                      (context, value, _) {
+                                                  builder: (context, value, _) {
                                                     if (value.text.isEmpty) {
                                                       return const SizedBox
                                                           .shrink();
@@ -1043,7 +1051,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
               },
               child: PageView.builder(
                 controller: _pageController,
-                physics: _selecting
+                physics: (_selecting || _isPinching)
                     ? const NeverScrollableScrollPhysics()
                     : const PageScrollPhysics(),
                 onPageChanged: _onPageChanged,
@@ -1226,60 +1234,60 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
               semanticLabel: context.tr.moreOptions,
             ),
             onSelected: (value) {
-            if (value == 'slideshow') {
-              final items = _currentTabItems;
-              if (items.isNotEmpty) {
-                final hasVideos = items.any((e) => e.isVideo);
-                if (hasVideos) {
-                  Navigator.of(context)
-                      .openVideo(items, 0, startSlideshow: true);
-                } else {
-                  Navigator.of(context)
-                      .openImage(items, 0, startSlideshow: true);
+              if (value == 'slideshow') {
+                final items = _currentTabItems;
+                if (items.isNotEmpty) {
+                  final hasVideos = items.any((e) => e.isVideo);
+                  if (hasVideos) {
+                    Navigator.of(context)
+                        .openVideo(items, 0, startSlideshow: true);
+                  } else {
+                    Navigator.of(context)
+                        .openImage(items, 0, startSlideshow: true);
+                  }
                 }
+              } else if (value == 'manga') {
+                MangaFolderPickerSheet.show(
+                  context,
+                  allItems: mediaAsync.value ?? [],
+                );
+              } else if (value == 'select') {
+                setState(() {
+                  _selecting = true;
+                });
+              } else if (value == 'trash') {
+                Navigator.of(context).openTrash();
+              } else if (value == 'settings') {
+                Navigator.of(context).openSettings();
               }
-            } else if (value == 'manga') {
-              MangaFolderPickerSheet.show(
-                context,
-                allItems: mediaAsync.value ?? [],
-              );
-            } else if (value == 'select') {
-              setState(() {
-                _selecting = true;
-              });
-            } else if (value == 'trash') {
-              Navigator.of(context).openTrash();
-            } else if (value == 'settings') {
-              Navigator.of(context).openSettings();
-            }
-          },
-          actions: [
-            StyledMenuAction(
-              value: 'slideshow',
-              icon: Icons.slideshow_rounded,
-              label: context.tr.slideshow,
-            ),
-            StyledMenuAction(
-              value: 'manga',
-              icon: Icons.auto_stories_rounded,
-              label: context.tr.readAsManga,
-            ),
-            StyledMenuAction(
-              value: 'select',
-              icon: Icons.checklist_rounded,
-              label: context.tr.select,
-            ),
-            StyledMenuAction(
-              value: 'trash',
-              icon: Icons.delete_sweep_outlined,
-              label: context.tr.trashBin,
-            ),
-            StyledMenuAction(
-              value: 'settings',
-              icon: Icons.settings_outlined,
-              label: context.tr.settings,
-            ),
-          ],
+            },
+            actions: [
+              StyledMenuAction(
+                value: 'slideshow',
+                icon: Icons.slideshow_rounded,
+                label: context.tr.slideshow,
+              ),
+              StyledMenuAction(
+                value: 'manga',
+                icon: Icons.auto_stories_rounded,
+                label: context.tr.readAsManga,
+              ),
+              StyledMenuAction(
+                value: 'select',
+                icon: Icons.checklist_rounded,
+                label: context.tr.select,
+              ),
+              StyledMenuAction(
+                value: 'trash',
+                icon: Icons.delete_sweep_outlined,
+                label: context.tr.trashBin,
+              ),
+              StyledMenuAction(
+                value: 'settings',
+                icon: Icons.settings_outlined,
+                label: context.tr.settings,
+              ),
+            ],
           ),
         ),
       ],
@@ -1361,7 +1369,9 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
         FilterOption.videosOnly => _memoizedVideosIndex,
         _ => _memoizedAllIndex,
       };
-      return _PinchZoomGridListener(
+      return PinchZoomGridListener(
+        scrollController: controller,
+        onPinchChanged: _setPinching,
         child: FastScrollHandle(
           controller: controller,
           labelBuilder: isDateSorted
@@ -1394,6 +1404,8 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
               child: GridView.builder(
                 key: PageStorageKey(storageKey),
                 controller: controller,
+                physics:
+                    _isPinching ? const NeverScrollableScrollPhysics() : null,
                 cacheExtent: 350.0,
                 addAutomaticKeepAlives: false,
                 padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
@@ -1427,7 +1439,9 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
     final cs = Theme.of(context).colorScheme;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
 
-    return _PinchZoomGridListener(
+    return PinchZoomGridListener(
+      scrollController: controller,
+      onPinchChanged: _setPinching,
       child: FastScrollHandle(
         controller: controller,
         labelBuilder: isDateSorted
@@ -1468,6 +1482,8 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
             child: ListView.builder(
               key: PageStorageKey(storageKey),
               controller: controller,
+              physics:
+                  _isPinching ? const NeverScrollableScrollPhysics() : null,
               cacheExtent: 350.0,
               addAutomaticKeepAlives: false,
               padding: const EdgeInsets.only(bottom: 16),
@@ -1949,29 +1965,104 @@ class _KeepAlivePageState extends State<_KeepAlivePage>
   }
 }
 
-/// Detects 2-finger pinch gestures to dynamically change grid columns (2 to 5).
-class _PinchZoomGridListener extends ConsumerStatefulWidget {
-  const _PinchZoomGridListener({required this.child});
+/// 2-finger pinch to step grid columns with scale animation and scroll lock.
+class PinchZoomGridListener extends ConsumerStatefulWidget {
+  const PinchZoomGridListener({
+    super.key,
+    required this.child,
+    this.scrollController,
+    this.onPinchChanged,
+  });
+
   final Widget child;
+  final ScrollController? scrollController;
+  final ValueChanged<bool>? onPinchChanged;
 
   @override
-  ConsumerState<_PinchZoomGridListener> createState() =>
+  ConsumerState<PinchZoomGridListener> createState() =>
       _PinchZoomGridListenerState();
 }
 
-class _PinchZoomGridListenerState
-    extends ConsumerState<_PinchZoomGridListener> {
+class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
+    with SingleTickerProviderStateMixin {
   final Map<int, Offset> _pointers = {};
   double? _baseDistance;
+  bool _pinching = false;
+
+  late final AnimationController _scaleController;
+  double _visualScale = 1.0;
+  double _animStartScale = 1.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _scaleController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 240),
+    )..addListener(_onScaleTick);
+  }
+
+  void _onScaleTick() {
+    final t = Curves.easeOutCubic.transform(_scaleController.value);
+    final next = _animStartScale + (1.0 - _animStartScale) * t;
+    if ((next - _visualScale).abs() > 0.0005) {
+      setState(() => _visualScale = next);
+    }
+  }
+
+  void _animateScaleToRest(double fromScale, {int durationMs = 240}) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      if (_visualScale != 1.0) setState(() => _visualScale = 1.0);
+      return;
+    }
+    _animStartScale = fromScale;
+    _scaleController.duration = Duration(milliseconds: durationMs);
+    _scaleController.forward(from: 0.0);
+  }
+
+  void _endPinchIfNoPointers() {
+    if (_pointers.isEmpty && _pinching) {
+      _pinching = false;
+      widget.onPinchChanged?.call(false);
+      if ((_visualScale - 1.0).abs() > 0.001 && !_scaleController.isAnimating) {
+        _animateScaleToRest(_visualScale, durationMs: 180);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _scaleController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final animatedChild = (_visualScale - 1.0).abs() > 0.0005
+        ? Transform.scale(
+            scale: _visualScale,
+            alignment: Alignment.center,
+            child: widget.child,
+          )
+        : widget.child;
+
     return Listener(
       onPointerDown: (e) {
         _pointers[e.pointer] = e.position;
-        if (_pointers.length == 2) {
-          final pts = _pointers.values.toList();
-          _baseDistance = (pts[0] - pts[1]).distance;
+        if (_pointers.length >= 2) {
+          if (_pointers.length == 2) {
+            final pts = _pointers.values.toList();
+            _baseDistance = (pts[0] - pts[1]).distance;
+          }
+          if (!_pinching) {
+            _pinching = true;
+            final sc = widget.scrollController;
+            if (sc != null && sc.hasClients) {
+              sc.jumpTo(sc.offset);
+            }
+            widget.onPinchChanged?.call(true);
+          }
         }
       },
       onPointerMove: (e) {
@@ -1982,31 +2073,44 @@ class _PinchZoomGridListenerState
           final pts = _pointers.values.toList();
           final currentDist = (pts[0] - pts[1]).distance;
           final ratio = currentDist / _baseDistance!;
-          final cols = ref.read(settingsNotifierProvider).gridColumns;
-          if (ratio > 1.35 && cols > 2) {
+          final cols = normalizeGridColumns(
+            ref.read(settingsNotifierProvider).gridColumns,
+          );
+          final idx = kGridColumnOptions.indexOf(cols);
+
+          if (ratio > 1.35 && idx > 0) {
             HapticFeedback.selectionClick();
-            ref
-                .read(settingsNotifierProvider.notifier)
-                .update((s) => s.copyWith(gridColumns: cols - 1));
+            ref.read(settingsNotifierProvider.notifier).update(
+                  (s) => s.copyWith(gridColumns: kGridColumnOptions[idx - 1]),
+                );
             _baseDistance = currentDist;
-          } else if (ratio < 0.72 && cols < 5) {
+            _animateScaleToRest(0.90, durationMs: 240);
+          } else if (ratio < 0.72 && idx < kGridColumnOptions.length - 1) {
             HapticFeedback.selectionClick();
-            ref
-                .read(settingsNotifierProvider.notifier)
-                .update((s) => s.copyWith(gridColumns: cols + 1));
+            ref.read(settingsNotifierProvider.notifier).update(
+                  (s) => s.copyWith(gridColumns: kGridColumnOptions[idx + 1]),
+                );
             _baseDistance = currentDist;
+            _animateScaleToRest(1.10, durationMs: 240);
+          } else if (!reducedMotion && !_scaleController.isAnimating) {
+            final liveScale = (1.0 + (ratio - 1.0) * 0.20).clamp(0.90, 1.10);
+            if ((liveScale - _visualScale).abs() > 0.002) {
+              setState(() => _visualScale = liveScale);
+            }
           }
         }
       },
       onPointerUp: (e) {
         _pointers.remove(e.pointer);
         if (_pointers.length < 2) _baseDistance = null;
+        _endPinchIfNoPointers();
       },
       onPointerCancel: (e) {
         _pointers.remove(e.pointer);
         if (_pointers.length < 2) _baseDistance = null;
+        _endPinchIfNoPointers();
       },
-      child: widget.child,
+      child: animatedChild,
     );
   }
 }

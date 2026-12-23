@@ -49,29 +49,37 @@ void main() {
           final dialogFinder = find.byType(Dialog);
           expect(find.text('Select Grid Columns'), findsOneWidget,
               reason: 'Dialog should open in ${entry.key}');
-          final col2 = find.descendant(
-              of: dialogFinder, matching: find.text('2 columns'));
           final col3 = find.descendant(
               of: dialogFinder, matching: find.text('3 columns'));
           final col4 = find.descendant(
               of: dialogFinder, matching: find.text('4 columns'));
-          final col5 = find.descendant(
-              of: dialogFinder, matching: find.text('5 columns'));
-          expect(col2, findsOneWidget);
+          final col6 = find.descendant(
+              of: dialogFinder, matching: find.text('6 columns'));
+          final col8 = find.descendant(
+              of: dialogFinder, matching: find.text('8 columns'));
+          expect(
+              find.descendant(
+                  of: dialogFinder, matching: find.text('2 columns')),
+              findsNothing);
+          expect(
+              find.descendant(
+                  of: dialogFinder, matching: find.text('5 columns')),
+              findsNothing);
           expect(col3, findsOneWidget);
           expect(col4, findsOneWidget);
-          expect(col5, findsOneWidget);
+          expect(col6, findsOneWidget);
+          expect(col8, findsOneWidget);
 
-          // Verify 2x2 layout: cards 2 & 3 share a row, cards 4 & 5 share a row below.
-          final pos2 = tester.getTopLeft(col2);
+          // Verify 2x2 layout: cards 3 & 4 share a row, cards 6 & 8 share a row below.
           final pos3 = tester.getTopLeft(col3);
           final pos4 = tester.getTopLeft(col4);
-          final pos5 = tester.getTopLeft(col5);
-          expect((pos2.dy - pos3.dy).abs(), lessThan(4.0));
-          expect(pos3.dx, greaterThan(pos2.dx));
-          expect((pos4.dy - pos5.dy).abs(), lessThan(4.0));
-          expect(pos5.dx, greaterThan(pos4.dx));
-          expect(pos4.dy, greaterThan(pos2.dy));
+          final pos6 = tester.getTopLeft(col6);
+          final pos8 = tester.getTopLeft(col8);
+          expect((pos3.dy - pos4.dy).abs(), lessThan(4.0));
+          expect(pos4.dx, greaterThan(pos3.dx));
+          expect((pos6.dy - pos8.dy).abs(), lessThan(4.0));
+          expect(pos8.dx, greaterThan(pos6.dx));
+          expect(pos6.dy, greaterThan(pos3.dy));
 
           // Verify checkmark and density descriptions are removed, and labels are centered.
           expect(find.byIcon(Icons.check_rounded), findsNothing);
@@ -93,7 +101,7 @@ void main() {
           expect(find.text('Select Grid Columns'), findsNothing);
           expect(find.text('4 columns'), findsOneWidget);
 
-          // Open Albums Grid Columns dialog and select 2 columns.
+          // Open Albums Grid Columns dialog and select 6 columns.
           await tester.ensureVisible(find.text('Albums Grid Columns'));
           await tester.tap(find.text('Albums Grid Columns'));
           await tester.pumpAndSettle();
@@ -101,7 +109,7 @@ void main() {
           expect(tester.takeException(), isNull);
 
           await tester.tap(find.descendant(
-              of: dialogFinder, matching: find.text('2 columns')));
+              of: dialogFinder, matching: find.text('6 columns')));
           await tester.pumpAndSettle();
           expect(find.text('Select Albums Grid Columns'), findsNothing);
 
@@ -151,11 +159,11 @@ void main() {
 
           expect(tester.takeException(), isNull,
               reason: 'No overflow at 2.0x text scale (isAlbum: $isAlbum)');
-          expect(find.text('2 columns'), findsOneWidget);
-          expect(find.text('5 columns'), findsOneWidget);
+          expect(find.text('3 columns'), findsOneWidget);
+          expect(find.text('8 columns'), findsOneWidget);
 
-          await tester.ensureVisible(find.text('5 columns'));
-          await tester.tap(find.text('5 columns'));
+          await tester.ensureVisible(find.text('8 columns'));
+          await tester.tap(find.text('8 columns'));
           await tester.pumpAndSettle();
           expect(find.byType(Dialog), findsNothing);
         }

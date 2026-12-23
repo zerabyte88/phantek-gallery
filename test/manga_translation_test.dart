@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: MIT
-// Copyright (C) 2026 zerabyte88
-
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
@@ -1258,6 +1255,21 @@ void main() {
             'http://192.168.1.10:1234/v1/'),
         'http://192.168.1.10:1234/v1',
       );
+      expect(
+        LmStudioTranslationEngine.normalizeBaseUrl(
+            'https://generativelanguage.googleapis.com/v1beta/openai/'),
+        'https://generativelanguage.googleapis.com/v1beta/openai',
+      );
+      expect(
+        LmStudioTranslationEngine.normalizeBaseUrl(
+            'https://open.bigmodel.cn/api/paas/v4'),
+        'https://open.bigmodel.cn/api/paas/v4',
+      );
+      expect(
+        LmStudioTranslationEngine.normalizeBaseUrl(
+            'https://api.groq.com/openai/v1/chat/completions'),
+        'https://api.groq.com/openai/v1',
+      );
     });
 
     test('testConnection mock handler works correctly', () async {
@@ -1450,7 +1462,7 @@ void main() {
       expect(find.text('Source Language'), findsNothing);
 
       // Verify status card and render mode options remain rendered & functional
-      expect(find.text('LM Studio'), findsOneWidget);
+      expect(find.text('OpenAI-Compatible API'), findsOneWidget);
       expect(find.text('Active'), findsOneWidget);
       expect(find.text('Speech Bubbles Only'), findsOneWidget);
       expect(find.text('Full Page (with SFX)'), findsOneWidget);
@@ -1920,7 +1932,8 @@ void main() {
           fontScale: 1.15,
           overlayStyle: style,
         );
-        expect(() => painter.paint(canvas, const Size(400, 600)), returnsNormally);
+        expect(
+            () => painter.paint(canvas, const Size(400, 600)), returnsNormally);
         final pic = recorder.endRecording();
         pic.dispose();
       }

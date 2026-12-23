@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: MIT
-// Copyright (C) 2026 zerabyte88
-
 import 'package:flutter/foundation.dart';
 import 'lm_studio_translation_engine.dart';
 import 'translation_models.dart';
@@ -114,7 +111,7 @@ class MlKitTranslationEngine {
       }
     } catch (e) {
       debugPrint(
-          'LM Studio translation error ($effectiveSource -> $target): $e');
+          'OpenAI-compatible translation error ($effectiveSource -> $target): $e');
     }
 
     return cleaned;

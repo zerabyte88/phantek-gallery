@@ -214,6 +214,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   ),
                 ),
                 const _CardDivider(),
+                _ModernSwitchTile(
+                  icon: Icons.auto_awesome_outlined,
+                  title: context.tr.headerAnimation,
+                  subtitle: context.tr.headerAnimationSubtitle,
+                  value: settings.animateHeaderTitle,
+                  onChanged: (v) =>
+                      patch((s) => s.copyWith(animateHeaderTitle: v)),
+                ),
+                const _CardDivider(),
                 _ModernTile(
                   icon: Icons.translate_rounded,
                   title: context.tr.language,
@@ -1360,7 +1369,7 @@ Future<void> _showLmStudioConfigDialog(
                       controller: urlController,
                       decoration: InputDecoration(
                         labelText: context.tr.serverUrl,
-                        hintText: 'http://192.168.1.2:1234/v1',
+                        hintText: 'https://api.openai.com/v1',
                         prefixIcon: const Icon(Icons.link_rounded),
                         isDense: true,
                       ),
@@ -1370,7 +1379,7 @@ Future<void> _showLmStudioConfigDialog(
                       controller: modelController,
                       decoration: InputDecoration(
                         labelText: context.tr.modelIdentifier,
-                        hintText: 'qwen2.5-7b-instruct',
+                        hintText: 'gpt-4o-mini / qwen2.5-7b-instruct',
                         prefixIcon: const Icon(Icons.smart_toy_outlined),
                         isDense: true,
                       ),
@@ -1579,7 +1588,8 @@ Future<void> _showTranslationOverlayDialog(
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
               side: BorderSide(
-                color: cs.outlineVariant.withValues(alpha: isDark ? 0.12 : 0.18),
+                color:
+                    cs.outlineVariant.withValues(alpha: isDark ? 0.12 : 0.18),
                 width: 1,
               ),
             ),
@@ -1630,8 +1640,8 @@ Future<void> _showTranslationOverlayDialog(
                       height: 46,
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       decoration: BoxDecoration(
-                        color: cs.surfaceContainerHighest
-                            .withValues(alpha: 0.45),
+                        color:
+                            cs.surfaceContainerHighest.withValues(alpha: 0.45),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: cs.outlineVariant.withValues(alpha: 0.7),
@@ -2581,9 +2591,9 @@ Future<int?> _showModernGridColumnsDialog(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      buildOptionCard(ctx, 2),
+                      buildOptionCard(ctx, kGridColumnOptions[0]),
                       const SizedBox(width: 8),
-                      buildOptionCard(ctx, 3),
+                      buildOptionCard(ctx, kGridColumnOptions[1]),
                     ],
                   ),
                 ),
@@ -2592,9 +2602,9 @@ Future<int?> _showModernGridColumnsDialog(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      buildOptionCard(ctx, 4),
+                      buildOptionCard(ctx, kGridColumnOptions[2]),
                       const SizedBox(width: 8),
-                      buildOptionCard(ctx, 5),
+                      buildOptionCard(ctx, kGridColumnOptions[3]),
                     ],
                   ),
                 ),
@@ -2706,8 +2716,6 @@ class _ColumnOptionCard extends StatelessWidget {
   }
 }
 
-/// Renders a true 2D miniature grid icon (square tiles for photos, cover + label
-/// cards for albums) that dynamically adapts to column count and active theme.
 class _GridPreviewIcon extends StatelessWidget {
   const _GridPreviewIcon({
     required this.columns,
@@ -2725,7 +2733,7 @@ class _GridPreviewIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final safeCols = columns.clamp(2, 5);
+    final safeCols = normalizeGridColumns(columns);
     return SizedBox(
       width: size,
       height: size,
@@ -2764,18 +2772,29 @@ class _GridPreviewPainter extends CustomPainter {
       ..isAntiAlias = true;
 
     if (!isAlbum) {
-      final rows = compact ? math.min(columns, 3) : math.min(columns, 4);
+      final rows = compact ? math.min(columns, 5) : math.min(columns, 6);
       final gap = compact
-          ? (columns >= 4 ? 1.5 : 2.0)
-          : (columns >= 5 ? 2.5 : 3.5);
+          ? switch (columns) {
+              >= 8 => 0.8,
+              >= 6 => 1.0,
+              >= 4 => 1.4,
+              _ => 1.8,
+            }
+          : switch (columns) {
+              >= 8 => 1.5,
+              >= 6 => 2.0,
+              >= 4 => 3.0,
+              _ => 3.5,
+            };
       final maxCellW = (size.width - gap * (columns - 1)) / columns;
       final maxCellH = (size.height - gap * (rows - 1)) / rows;
       final cell = math.min(maxCellW, maxCellH);
+      if (cell <= 0) return;
       final totalW = columns * cell + (columns - 1) * gap;
       final totalH = rows * cell + (rows - 1) * gap;
       final startX = (size.width - totalW) / 2;
       final startY = (size.height - totalH) / 2;
-      final radius = Radius.circular((cell * 0.22).clamp(1.0, 4.0));
+      final radius = Radius.circular((cell * 0.22).clamp(0.4, 4.0));
 
       for (var r = 0; r < rows; r++) {
         for (var c = 0; c < columns; c++) {
@@ -2790,14 +2809,29 @@ class _GridPreviewPainter extends CustomPainter {
       return;
     }
 
-    // Album grid: 2 rows of square covers with a short title bar underneath.
     const rows = 2;
     final gapX = compact
-        ? (columns >= 4 ? 1.5 : 2.0)
-        : (columns >= 5 ? 3.0 : 4.5);
-    final gapY = compact ? 2.5 : 5.0;
-    final labelH = compact ? 1.4 : (columns >= 5 ? 2.0 : 2.6);
-    final labelGap = compact ? 1.0 : 2.2;
+        ? switch (columns) {
+            >= 8 => 0.8,
+            >= 6 => 1.0,
+            >= 4 => 1.4,
+            _ => 1.8,
+          }
+        : switch (columns) {
+            >= 8 => 1.5,
+            >= 6 => 2.0,
+            >= 4 => 3.2,
+            _ => 4.0,
+          };
+    final gapY = compact ? 2.2 : 5.0;
+    final labelH = compact
+        ? 1.2
+        : switch (columns) {
+            >= 8 => 1.4,
+            >= 6 => 1.8,
+            _ => 2.4,
+          };
+    final labelGap = compact ? 0.9 : (columns >= 6 ? 1.6 : 2.2);
 
     final maxCoverW = (size.width - gapX * (columns - 1)) / columns;
     final maxCoverH =
@@ -2810,7 +2844,7 @@ class _GridPreviewPainter extends CustomPainter {
     final totalH = rows * cardH + (rows - 1) * gapY;
     final startX = (size.width - totalW) / 2;
     final startY = (size.height - totalH) / 2;
-    final coverRadius = Radius.circular((cover * 0.22).clamp(1.0, 4.0));
+    final coverRadius = Radius.circular((cover * 0.22).clamp(0.4, 4.0));
     final labelRadius = Radius.circular(labelH / 2);
     final labelPaint = Paint()
       ..color = labelColor
@@ -2821,7 +2855,8 @@ class _GridPreviewPainter extends CustomPainter {
         final x = startX + c * (cover + gapX);
         final y = startY + r * (cardH + gapY);
         canvas.drawRRect(
-          RRect.fromRectAndRadius(Rect.fromLTWH(x, y, cover, cover), coverRadius),
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(x, y, cover, cover), coverRadius),
           cellPaint,
         );
         canvas.drawRRect(

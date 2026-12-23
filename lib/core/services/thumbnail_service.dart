@@ -217,9 +217,6 @@ class ThumbnailService {
   void unregisterDiskCacheFileNamesByPrefix(String prefix) =>
       _diskCachedFileNames.removeWhere((name) => name.startsWith(prefix));
 
-  bool hasDiskCacheFileName(String fileName) =>
-      _diskCachedFileNames.contains(fileName);
-
   String _previewPathKey(String filePath, int maxDimension) =>
       '$filePath|$maxDimension';
 
@@ -603,31 +600,27 @@ class ThumbnailService {
         try {
           if (!req.isVideo) {
             try {
-              bytes = await _nativeChannel
-                  .invokeMethod<Uint8List>(
-                    'getImageThumbnail',
-                    {
-                      'path': req.filePath,
-                      'assetId': req.assetId,
-                      'size': req.size,
-                      'lowPriority': true,
-                    },
-                  )
-                  .timeout(const Duration(seconds: 4), onTimeout: () => null);
+              bytes = await _nativeChannel.invokeMethod<Uint8List>(
+                'getImageThumbnail',
+                {
+                  'path': req.filePath,
+                  'assetId': req.assetId,
+                  'size': req.size,
+                  'lowPriority': true,
+                },
+              ).timeout(const Duration(seconds: 4), onTimeout: () => null);
             } catch (_) {}
           } else {
             try {
-              bytes = await _nativeChannel
-                  .invokeMethod<Uint8List>(
-                    'getVideoThumbnail',
-                    {
-                      'path': req.filePath,
-                      'assetId': req.assetId,
-                      'size': req.size,
-                      'lowPriority': true,
-                    },
-                  )
-                  .timeout(const Duration(seconds: 4), onTimeout: () => null);
+              bytes = await _nativeChannel.invokeMethod<Uint8List>(
+                'getVideoThumbnail',
+                {
+                  'path': req.filePath,
+                  'assetId': req.assetId,
+                  'size': req.size,
+                  'lowPriority': true,
+                },
+              ).timeout(const Duration(seconds: 4), onTimeout: () => null);
             } catch (_) {}
 
             if ((bytes == null || bytes.isEmpty) &&
@@ -679,9 +672,7 @@ class ThumbnailService {
       }
     } finally {
       _activeGridHiResWorkers--;
-      if (_gridHiResQueue.isNotEmpty &&
-          _activeWorkers == 0 &&
-          _queue.isEmpty) {
+      if (_gridHiResQueue.isNotEmpty && _activeWorkers == 0 && _queue.isEmpty) {
         _processGridHiResQueue();
       }
     }

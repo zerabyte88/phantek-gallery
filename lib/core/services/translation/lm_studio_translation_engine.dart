@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: MIT
-// Copyright (C) 2026 zerabyte88
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -9,7 +6,6 @@ import '../../models/settings_model.dart';
 import '../settings_service.dart';
 import 'translation_models.dart';
 
-/// Connection test result from an OpenAI-compatible server.
 class LmStudioConnectionResult {
   final bool isSuccess;
   final String message;
@@ -22,20 +18,18 @@ class LmStudioConnectionResult {
   });
 }
 
-/// Delegate for mock or custom LLM inference.
 typedef LlmInferenceHandler = Future<String> Function(
   String prompt, {
   required double temperature,
   required int maxTokens,
 });
 
-/// Delegate for mock connection testing.
 typedef LmStudioConnectionHandler = Future<LmStudioConnectionResult> Function(
   String baseUrl,
   String? apiKey,
 );
 
-/// Local AI translation engine via OpenAI-compatible REST API.
+/// OpenAI-compatible translation engine (local or remote).
 class LmStudioTranslationEngine {
   LmStudioTranslationEngine({
     this.mockInferenceHandler,
@@ -53,21 +47,17 @@ class LmStudioTranslationEngine {
   static const double defaultTemperature = 0.1;
   static const int defaultMaxTokens = 80;
 
-  // Locked at 0.1–0.2 to prevent hallucination.
+  // Locked to 0.1-0.2 to reduce hallucination.
   static const double minTemperature = 0.1;
   static const double maxTemperature = 0.2;
 
-  // Capped at 50–80 tokens to bound latency and bandwidth.
+  // Capped at 50-80 tokens to bound latency.
   static const int minTokens = 50;
   static const int maxTokensLimit = 80;
 
   LlmInferenceHandler? mockInferenceHandler;
-
   LmStudioConnectionHandler? mockTestConnectionHandler;
-
   String? lastStatusMessage;
-
-  bool get isReady => true;
 
   static double constrainTemperature(double temperature) {
     return temperature.clamp(minTemperature, maxTemperature);
@@ -77,15 +67,20 @@ class LmStudioTranslationEngine {
     return maxTokens.clamp(minTokens, maxTokensLimit);
   }
 
-  /// Strips trailing slashes and ensures a `/v1` suffix.
+  /// Appends `/v1` only when no path is given; strips `/chat/completions` if pasted.
   static String normalizeBaseUrl(String url) {
     var trimmed = url.trim();
     if (trimmed.isEmpty) return 'http://192.168.1.2:1234/v1';
     while (trimmed.endsWith('/')) {
       trimmed = trimmed.substring(0, trimmed.length - 1);
     }
-    if (!trimmed.endsWith('/v1')) {
-      trimmed = '$trimmed/v1';
+    if (trimmed.endsWith('/chat/completions')) {
+      trimmed =
+          trimmed.substring(0, trimmed.length - '/chat/completions'.length);
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || uri.path.isEmpty || uri.path == '/') {
+      return '$trimmed/v1';
     }
     return trimmed;
   }
