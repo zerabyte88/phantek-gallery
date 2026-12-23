@@ -5,7 +5,7 @@
 
   **Offline Android gallery for photos, videos, PSD files, and manga, with on-device OCR and OpenAI-compatible API dialogue translation.**
 
-  [![Version](https://img.shields.io/badge/Version-v2.20.2-3b82f6.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
+  [![Version](https://img.shields.io/badge/Version-v2.20.3-3b82f6.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-10b981.svg?style=flat-square&logo=android&logoColor=white)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Architecture](https://img.shields.io/badge/Arch-arm64--v8a-8b5cf6.svg?style=flat-square&logo=arm&logoColor=white)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Engine](https://img.shields.io/badge/Engine-Flutter%20%7C%20OpenAI--Compatible-6366f1.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
@@ -31,7 +31,7 @@ For comic and manga readers, Phantek Gallery pairs on-device OCR (**Google ML Ki
 ### Gallery & Viewing
 
 - **Fast Startup & Large-Library Thumbnail Pipeline**: Native Android bulk MediaStore scanning, background isolate JSON caching, non-blocking disk cache indexing, top-first thumbnail queue ordering (with deferred hi-res upgrades while initial thumbnails load), and single-pass tab sorting with lazy album grouping.
-- **Responsive Grid & Smooth Pinch-to-Zoom**: Choose between **3, 4, 6, or 8 columns** from Settings or step through column densities directly on the gallery and inside album folders (including empty space in sparse albums) using a 2-finger pinch gesture with smooth GPU-composited scale + fade-in/fade-out transitions, subtle boundary resistance at min/max limits, zero-lag thumbnail caching, and automatic scroll locking.
+- **Responsive Grid & Smooth Pinch-to-Zoom**: Choose between **3, 4, 6, or 8 columns** from Settings or step through column densities directly across all tabs (All, Photos, Videos, Albums) and inside album folders (including empty space in sparse albums) using a 2-finger pinch gesture with smooth GPU-composited scale transitions, selective per-tile fade-in/fade-out (keeping staying media solid), subtle boundary resistance at min/max limits, zero-lag thumbnail caching, and automatic scroll locking.
 - **Fast Navigation & Selection**: Instant tab switching across grid and album views, virtualized date-grouped timeline, right-edge fast-scroll handle with Month/Year indicator, frosted-blur search across grid and albums, and hold-and-drag range selection.
 - **Viewport-Aware Idle Hi-Res Thumbnails**: Automatically sharpens visible photo, video, and PSD thumbnails once scrolling settles so fine details stay readable without opening each item, then reverts and evicts hi-res bitmaps when scrolling resumes.
 - **PSD Layer Viewer**: Open Adobe Photoshop (`.psd`) documents with embedded JPEG previews and a dedicated sheet to toggle individual layer visibility.

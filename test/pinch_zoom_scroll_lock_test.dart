@@ -2,9 +2,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:phantek_gallery/core/models/media_item.dart';
+import 'package:phantek_gallery/core/providers/media_provider.dart';
 import 'package:phantek_gallery/core/providers/settings_provider.dart';
 import 'package:phantek_gallery/core/services/settings_service.dart';
+import 'package:phantek_gallery/features/gallery/presentation/album_detail_screen.dart';
 import 'package:phantek_gallery/features/gallery/presentation/gallery_screen.dart';
+
+class _SingleItemMediaNotifier extends MediaListNotifier {
+  @override
+  Future<List<MediaItem>> build() async => [
+        MediaItem(
+          id: 'p1',
+          path: '/storage/emulated/0/DCIM/Camera/img1.jpg',
+          name: 'img1.jpg',
+          date: DateTime(2026, 1, 1),
+          size: 1024,
+          isVideo: false,
+        ),
+      ];
+}
 
 void main() {
   testWidgets(
@@ -176,7 +193,7 @@ void main() {
   });
 
   testWidgets(
-      'PinchZoomGridListener works on empty space below a sparse 1-item GridView and fades on step',
+      'PinchZoomGridListener works on empty space below a sparse 1-item GridView without dimming whole screen',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
     await SettingsService.init();
@@ -212,24 +229,61 @@ void main() {
     await tester.pump();
 
     expect(container.read(settingsNotifierProvider).gridColumns, 4);
-    final fading = tester.widget<Opacity>(
+    // Whole-screen listener no longer wraps the entire grid in Opacity.
+    expect(
       find.descendant(
         of: find.byType(PinchZoomGridListener),
         matching: find.byType(Opacity),
       ),
+      findsNothing,
     );
-    expect(fading.opacity, lessThan(1.0));
 
     await p1.up();
     await p2.up();
     await tester.pumpAndSettle();
+  });
 
-    final settledOpacity = tester.widget<Opacity>(
-      find.descendant(
-        of: find.byType(PinchZoomGridListener),
-        matching: find.byType(Opacity),
-      ),
-    );
-    expect(settledOpacity.opacity, closeTo(1.0, 0.001));
+  testWidgets(
+      'Pinch on empty space works inside real GalleryScreen and AlbumDetailScreen',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await SettingsService.init();
+
+    Future<void> verifyEmptySpacePinch(Widget screen) async {
+      final container = ProviderContainer(
+        overrides: [
+          mediaListProvider.overrideWith(_SingleItemMediaNotifier.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(home: screen),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(container.read(settingsNotifierProvider).gridColumns, 3);
+
+      final p1 = await tester.startGesture(const Offset(100, 500), pointer: 1);
+      final p2 = await tester.startGesture(const Offset(300, 500), pointer: 2);
+      await tester.pump();
+      await p1.moveBy(const Offset(45, 0));
+      await p2.moveBy(const Offset(-45, 0));
+      await tester.pump();
+      await p1.up();
+      await p2.up();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(container.read(settingsNotifierProvider).gridColumns, 4);
+
+      await container
+          .read(settingsNotifierProvider.notifier)
+          .update((s) => s.copyWith(gridColumns: 3));
+    }
+
+    await verifyEmptySpacePinch(const GalleryScreen());
+    await verifyEmptySpacePinch(const AlbumDetailScreen(albumName: 'Camera'));
   });
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -63,6 +64,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
   final Set<String> _selected = {};
   bool _selecting = false;
   bool _isPinching = false;
+  bool _isPinchBusy = false;
   bool _isSearching = false;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
@@ -220,6 +222,11 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
       _pageController.jumpTo(_pageController.offset);
     }
     setState(() => _isPinching = pinching);
+  }
+
+  void _setPinchBusy(bool busy) {
+    if (_isPinchBusy == busy) return;
+    setState(() => _isPinchBusy = busy);
   }
 
   @override
@@ -1038,67 +1045,75 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
 
             _updateMemoizedTabs(allItems, settings);
 
-            return NotificationListener<ScrollNotification>(
-              onNotification: (notification) {
-                if (notification is ScrollStartNotification &&
-                    notification.dragDetails != null &&
-                    (_isTabTapTransition || _pendingTapTargetPage != null)) {
-                  _tabTapTimer?.cancel();
-                  setState(() {
-                    _isTabTapTransition = false;
-                    _pendingTapTargetPage = null;
-                  });
-                }
-                return false;
-              },
-              child: PageView.builder(
-                controller: _pageController,
-                physics: (_selecting || _isPinching)
-                    ? const NeverScrollableScrollPhysics()
-                    : const PageScrollPhysics(),
-                onPageChanged: _onPageChanged,
-                itemCount: _tabs.length,
-                itemBuilder: (context, index) {
-                  final tab = _tabs[index];
-                  if (tab == FilterOption.albums) {
+            final activeTab = _tabs[_currentPage];
+
+            return PinchZoomGridListener(
+              scrollController: _scrollControllers[activeTab],
+              onPinchChanged: _setPinching,
+              onBusyChanged: _setPinchBusy,
+              isAlbumGrid: activeTab == FilterOption.albums,
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (notification) {
+                  if (notification is ScrollStartNotification &&
+                      notification.dragDetails != null &&
+                      (_isTabTapTransition || _pendingTapTargetPage != null)) {
+                    _tabTapTimer?.cancel();
+                    setState(() {
+                      _isTabTapTransition = false;
+                      _pendingTapTargetPage = null;
+                    });
+                  }
+                  return false;
+                },
+                child: PageView.builder(
+                  controller: _pageController,
+                  physics: (_selecting || _isPinching)
+                      ? const NeverScrollableScrollPhysics()
+                      : const PageScrollPhysics(),
+                  onPageChanged: _onPageChanged,
+                  itemCount: _tabs.length,
+                  itemBuilder: (context, index) {
+                    final tab = _tabs[index];
+                    if (tab == FilterOption.albums) {
+                      return _KeepAlivePage(
+                        child: GridHiResScope(
+                          enabled: _currentPage == index && !_isPinchBusy,
+                          child: _buildAlbumsGrid(
+                            albums: _getMemoizedAlbums(settings),
+                            settings: settings,
+                            storageKey: 'gallery_tab_albums',
+                          ),
+                        ),
+                      );
+                    }
+                    final List<MediaItem> tabItems;
+                    switch (tab) {
+                      case FilterOption.photosOnly:
+                        tabItems = _memoizedPhotos;
+                        break;
+                      case FilterOption.videosOnly:
+                        tabItems = _memoizedVideos;
+                        break;
+                      default:
+                        tabItems = _memoizedAll;
+                        break;
+                    }
                     return _KeepAlivePage(
-                      child: GridHiResScope(
+                      child: HeroMode(
                         enabled: _currentPage == index,
-                        child: _buildAlbumsGrid(
-                          albums: _getMemoizedAlbums(settings),
-                          settings: settings,
-                          storageKey: 'gallery_tab_albums',
+                        child: GridHiResScope(
+                          enabled: _currentPage == index && !_isPinchBusy,
+                          child: _buildMediaGrid(
+                            items: tabItems,
+                            tab: tab,
+                            settings: settings,
+                            storageKey: 'gallery_tab_${tab.name}',
+                          ),
                         ),
                       ),
                     );
-                  }
-                  final List<MediaItem> tabItems;
-                  switch (tab) {
-                    case FilterOption.photosOnly:
-                      tabItems = _memoizedPhotos;
-                      break;
-                    case FilterOption.videosOnly:
-                      tabItems = _memoizedVideos;
-                      break;
-                    default:
-                      tabItems = _memoizedAll;
-                      break;
-                  }
-                  return _KeepAlivePage(
-                    child: HeroMode(
-                      enabled: _currentPage == index,
-                      child: GridHiResScope(
-                        enabled: _currentPage == index,
-                        child: _buildMediaGrid(
-                          items: tabItems,
-                          tab: tab,
-                          settings: settings,
-                          storageKey: 'gallery_tab_${tab.name}',
-                        ),
-                      ),
-                    ),
-                  );
-                },
+                  },
+                ),
               ),
             );
           },
@@ -1371,62 +1386,58 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
         FilterOption.videosOnly => _memoizedVideosIndex,
         _ => _memoizedAllIndex,
       };
-      return PinchZoomGridListener(
-        scrollController: controller,
-        onPinchChanged: _setPinching,
-        child: FastScrollHandle(
-          controller: controller,
-          labelBuilder: isDateSorted
-              ? (fraction) {
-                  if (items.isEmpty) return null;
-                  final idx = (fraction * (items.length - 1))
-                      .round()
-                      .clamp(0, items.length - 1);
-                  final dt = settings.defaultSort.criterion ==
-                          SortCriterion.shootingTime
-                      ? items[idx].date
-                      : items[idx].timeAdded;
-                  return _formatMonthYear(dt);
-                }
-              : null,
-          child: RefreshIndicator(
-            onRefresh: () => ref.read(mediaListProvider.notifier).refresh(),
-            child: DragSelectGrid(
-              isSelecting: _selecting,
-              itemCount: items.length,
-              crossAxisCount: settings.gridColumns,
-              childAspectRatio: aspectRatio,
-              crossAxisSpacing: 3,
-              mainAxisSpacing: 3,
+      return FastScrollHandle(
+        controller: controller,
+        labelBuilder: isDateSorted
+            ? (fraction) {
+                if (items.isEmpty) return null;
+                final idx = (fraction * (items.length - 1))
+                    .round()
+                    .clamp(0, items.length - 1);
+                final dt =
+                    settings.defaultSort.criterion == SortCriterion.shootingTime
+                        ? items[idx].date
+                        : items[idx].timeAdded;
+                return _formatMonthYear(dt);
+              }
+            : null,
+        child: RefreshIndicator(
+          onRefresh: () => ref.read(mediaListProvider.notifier).refresh(),
+          child: DragSelectGrid(
+            isSelecting: _selecting,
+            itemCount: items.length,
+            crossAxisCount: settings.gridColumns,
+            childAspectRatio: aspectRatio,
+            crossAxisSpacing: 3,
+            mainAxisSpacing: 3,
+            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+            scrollController: controller,
+            idAt: (i) => items[i].id,
+            isSelected: (id) => _selected.contains(id),
+            onRangeSelectionChanged: _onDragSelectionChanged,
+            child: GridView.builder(
+              key: PageStorageKey(storageKey),
+              controller: controller,
+              physics:
+                  _isPinching ? const NeverScrollableScrollPhysics() : null,
+              cacheExtent: 350.0,
+              addAutomaticKeepAlives: false,
               padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
-              scrollController: controller,
-              idAt: (i) => items[i].id,
-              isSelected: (id) => _selected.contains(id),
-              onRangeSelectionChanged: _onDragSelectionChanged,
-              child: GridView.builder(
-                key: PageStorageKey(storageKey),
-                controller: controller,
-                physics:
-                    _isPinching ? const NeverScrollableScrollPhysics() : null,
-                cacheExtent: 350.0,
-                addAutomaticKeepAlives: false,
-                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: settings.gridColumns,
-                  crossAxisSpacing: 3,
-                  mainAxisSpacing: 3,
-                  childAspectRatio: aspectRatio,
-                ),
-                itemCount: items.length,
-                findChildIndexCallback: (Key key) {
-                  if (key is ValueKey<String>) {
-                    return indexMap[key.value];
-                  }
-                  return null;
-                },
-                itemBuilder: (_, i) =>
-                    _buildMediaGridItem(items, i, tab, settings),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: settings.gridColumns,
+                crossAxisSpacing: 3,
+                mainAxisSpacing: 3,
+                childAspectRatio: aspectRatio,
               ),
+              itemCount: items.length,
+              findChildIndexCallback: (Key key) {
+                if (key is ValueKey<String>) {
+                  return indexMap[key.value];
+                }
+                return null;
+              },
+              itemBuilder: (_, i) =>
+                  _buildMediaGridItem(items, i, tab, settings),
             ),
           ),
         ),
@@ -1441,112 +1452,107 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
     final cs = Theme.of(context).colorScheme;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
 
-    return PinchZoomGridListener(
-      scrollController: controller,
-      onPinchChanged: _setPinching,
-      child: FastScrollHandle(
-        controller: controller,
-        labelBuilder: isDateSorted
-            ? (fraction) {
-                if (rows.isEmpty) return null;
-                final rowIdx = (fraction * (rows.length - 1))
-                    .round()
-                    .clamp(0, rows.length - 1);
-                return _formatMonthYear(rows[rowIdx].date);
+    return FastScrollHandle(
+      controller: controller,
+      labelBuilder: isDateSorted
+          ? (fraction) {
+              if (rows.isEmpty) return null;
+              final rowIdx = (fraction * (rows.length - 1))
+                  .round()
+                  .clamp(0, rows.length - 1);
+              return _formatMonthYear(rows[rowIdx].date);
+            }
+          : null,
+      child: RefreshIndicator(
+        onRefresh: () => ref.read(mediaListProvider.notifier).refresh(),
+        child: DragSelectGrid(
+          isSelecting: _selecting,
+          itemCount: orderedIndices.length,
+          crossAxisCount: cols,
+          childAspectRatio: aspectRatio,
+          crossAxisSpacing: 3,
+          mainAxisSpacing: 3,
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          scrollController: controller,
+          idAt: (i) => items[orderedIndices[i]].id,
+          isSelected: (id) => _selected.contains(id),
+          onRangeSelectionChanged: _onDragSelectionChanged,
+          indexAt: (localPos, viewportSize, requireExactItem) =>
+              _resolveTimelineDragIndex(
+            localPosition: localPos,
+            viewportSize: viewportSize,
+            requireExactItem: requireExactItem,
+            rows: rows,
+            totalCount: orderedIndices.length,
+            controller: controller,
+            cols: cols,
+            aspectRatio: aspectRatio,
+            textScale: textScale,
+          ),
+          child: ListView.builder(
+            key: PageStorageKey(storageKey),
+            controller: controller,
+            physics: _isPinching ? const NeverScrollableScrollPhysics() : null,
+            cacheExtent: 350.0,
+            addAutomaticKeepAlives: false,
+            padding: const EdgeInsets.only(bottom: 16),
+            itemCount: rows.length,
+            findChildIndexCallback: (Key key) {
+              if (key is ValueKey<String>) {
+                return rowIndexMap[key.value];
               }
-            : null,
-        child: RefreshIndicator(
-          onRefresh: () => ref.read(mediaListProvider.notifier).refresh(),
-          child: DragSelectGrid(
-            isSelecting: _selecting,
-            itemCount: orderedIndices.length,
-            crossAxisCount: cols,
-            childAspectRatio: aspectRatio,
-            crossAxisSpacing: 3,
-            mainAxisSpacing: 3,
-            padding: const EdgeInsets.symmetric(horizontal: 3),
-            scrollController: controller,
-            idAt: (i) => items[orderedIndices[i]].id,
-            isSelected: (id) => _selected.contains(id),
-            onRangeSelectionChanged: _onDragSelectionChanged,
-            indexAt: (localPos, viewportSize, requireExactItem) =>
-                _resolveTimelineDragIndex(
-              localPosition: localPos,
-              viewportSize: viewportSize,
-              requireExactItem: requireExactItem,
-              rows: rows,
-              totalCount: orderedIndices.length,
-              controller: controller,
-              cols: cols,
-              aspectRatio: aspectRatio,
-              textScale: textScale,
-            ),
-            child: ListView.builder(
-              key: PageStorageKey(storageKey),
-              controller: controller,
-              physics:
-                  _isPinching ? const NeverScrollableScrollPhysics() : null,
-              cacheExtent: 350.0,
-              addAutomaticKeepAlives: false,
-              padding: const EdgeInsets.only(bottom: 16),
-              itemCount: rows.length,
-              findChildIndexCallback: (Key key) {
-                if (key is ValueKey<String>) {
-                  return rowIndexMap[key.value];
-                }
-                return null;
-              },
-              itemBuilder: (ctx, rowIdx) {
-                final row = rows[rowIdx];
-                if (row.isHeader) {
-                  return Padding(
-                    key: ValueKey<String>(row.keyId),
-                    padding: const EdgeInsets.fromLTRB(14, 18, 14, 6),
-                    child: Text(
-                      row.header!,
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.4,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.2,
-                        color: cs.primary,
-                      ),
-                    ),
-                  );
-                }
-                final rowIndices = row.itemIndices!;
+              return null;
+            },
+            itemBuilder: (ctx, rowIdx) {
+              final row = rows[rowIdx];
+              if (row.isHeader) {
                 return Padding(
                   key: ValueKey<String>(row.keyId),
-                  padding: EdgeInsets.fromLTRB(
-                    3,
-                    0,
-                    3,
-                    row.isLastInGroup ? 0 : 3,
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (var col = 0; col < cols; col++) ...[
-                        if (col > 0) const SizedBox(width: 3),
-                        Expanded(
-                          child: col < rowIndices.length
-                              ? AspectRatio(
-                                  aspectRatio: aspectRatio,
-                                  child: _buildMediaGridItem(
-                                    items,
-                                    rowIndices[col],
-                                    tab,
-                                    settings,
-                                  ),
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                      ],
-                    ],
+                  padding: const EdgeInsets.fromLTRB(14, 18, 14, 6),
+                  child: Text(
+                    row.header!,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.4,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.2,
+                      color: cs.primary,
+                    ),
                   ),
                 );
-              },
-            ),
+              }
+              final rowIndices = row.itemIndices!;
+              return Padding(
+                key: ValueKey<String>(row.keyId),
+                padding: EdgeInsets.fromLTRB(
+                  3,
+                  0,
+                  3,
+                  row.isLastInGroup ? 0 : 3,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var col = 0; col < cols; col++) ...[
+                      if (col > 0) const SizedBox(width: 3),
+                      Expanded(
+                        child: col < rowIndices.length
+                            ? AspectRatio(
+                                aspectRatio: aspectRatio,
+                                child: _buildMediaGridItem(
+                                  items,
+                                  rowIndices[col],
+                                  tab,
+                                  settings,
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            },
           ),
         ),
       ),
@@ -1837,6 +1843,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
         child: GridView.builder(
           key: PageStorageKey(storageKey),
           controller: controller,
+          physics: _isPinching ? const NeverScrollableScrollPhysics() : null,
           addAutomaticKeepAlives: false,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -1967,6 +1974,50 @@ class _KeepAlivePageState extends State<_KeepAlivePage>
   }
 }
 
+/// Transition state shared with descendant tiles for selective per-tile fading.
+class PinchTileTransition {
+  const PinchTileTransition.idle()
+      : fadeOutProgress = 0.0,
+        keepViewportFraction = 1.0,
+        fadeInProgress = 1.0,
+        stableIds = null;
+
+  const PinchTileTransition({
+    required this.fadeOutProgress,
+    required this.keepViewportFraction,
+    required this.fadeInProgress,
+    required this.stableIds,
+  });
+
+  final double fadeOutProgress;
+  final double keepViewportFraction;
+  final double fadeInProgress;
+  final Set<String>? stableIds;
+
+  bool get isIdle => fadeOutProgress <= 0.0 && stableIds == null;
+}
+
+class PinchZoomGridScope extends InheritedWidget {
+  const PinchZoomGridScope({
+    super.key,
+    required this.transition,
+    required this.registerTile,
+    required this.unregisterTile,
+    required super.child,
+  });
+
+  final ValueListenable<PinchTileTransition> transition;
+  final void Function(String id) registerTile;
+  final void Function(String id) unregisterTile;
+
+  static PinchZoomGridScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<PinchZoomGridScope>();
+
+  @override
+  bool updateShouldNotify(covariant PinchZoomGridScope oldWidget) =>
+      transition != oldWidget.transition;
+}
+
 /// 2-finger pinch to step grid columns with scale animation and scroll lock.
 class PinchZoomGridListener extends ConsumerStatefulWidget {
   const PinchZoomGridListener({
@@ -1974,12 +2025,14 @@ class PinchZoomGridListener extends ConsumerStatefulWidget {
     required this.child,
     this.scrollController,
     this.onPinchChanged,
+    this.onBusyChanged,
     this.isAlbumGrid = false,
   });
 
   final Widget child;
   final ScrollController? scrollController;
   final ValueChanged<bool>? onPinchChanged;
+  final ValueChanged<bool>? onBusyChanged;
   final bool isAlbumGrid;
 
   @override
@@ -1991,12 +2044,11 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
     with SingleTickerProviderStateMixin {
   static const double _maxLiveDelta = 0.035;
   static const double _maxLimitDelta = 0.016;
-  static const double _stepZoomInDelta = 0.05;
+  static const double _stepZoomInDelta = 0.045;
   static const double _stepZoomOutDelta = 0.035;
-  static const double _zoomInStartOpacity = 0.25;
-  static const double _zoomOutMinOpacity = 0.42;
 
   final Map<int, Offset> _pointers = {};
+  final Set<String> _mountedTileIds = {};
   double? _baseDistance;
   bool _pinching = false;
   bool _limitHapticFired = false;
@@ -2004,10 +2056,14 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
   GridHiResController? _hiResController;
 
   late final AnimationController _animController;
-  final ValueNotifier<({double scale, double opacity})> _visual =
-      ValueNotifier((scale: 1.0, opacity: 1.0));
+  final ValueNotifier<double> _visualScale = ValueNotifier<double>(1.0);
+  final ValueNotifier<PinchTileTransition> _tileTransition =
+      ValueNotifier<PinchTileTransition>(const PinchTileTransition.idle());
+
   double _animStartScale = 1.0;
-  double _animStartOpacity = 1.0;
+  double _animStartFadeOut = 0.0;
+  double _animKeepFraction = 1.0;
+  Set<String>? _animFadeInStableIds;
 
   @override
   void initState() {
@@ -2033,40 +2089,86 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
     }
   }
 
+  void _registerTile(String id) => _mountedTileIds.add(id);
+  void _unregisterTile(String id) => _mountedTileIds.remove(id);
+
   void _syncHiResPause() {
     final shouldPause = _pinching || _animController.isAnimating;
     if (_hiResPaused == shouldPause) return;
     _hiResPaused = shouldPause;
     _hiResController?.setExternalScrolling(shouldPause);
+    widget.onBusyChanged?.call(shouldPause);
   }
 
   void _onAnimStatus(AnimationStatus status) {
     if (status == AnimationStatus.completed ||
         status == AnimationStatus.dismissed) {
+      _animFadeInStableIds = null;
+      _animStartFadeOut = 0.0;
+      if (!_tileTransition.value.isIdle) {
+        _tileTransition.value = const PinchTileTransition.idle();
+      }
       _syncHiResPause();
     }
   }
 
   void _onAnimTick() {
     final t = Curves.easeOutQuart.transform(_animController.value);
-    _visual.value = (
-      scale: _animStartScale + (1.0 - _animStartScale) * t,
-      opacity: _animStartOpacity + (1.0 - _animStartOpacity) * t,
-    );
+    _visualScale.value = _animStartScale + (1.0 - _animStartScale) * t;
+
+    if (_animFadeInStableIds != null) {
+      _tileTransition.value = PinchTileTransition(
+        fadeOutProgress: 0.0,
+        keepViewportFraction: 1.0,
+        fadeInProgress: t,
+        stableIds: _animFadeInStableIds,
+      );
+    } else if (_animStartFadeOut > 0.0) {
+      _tileTransition.value = PinchTileTransition(
+        fadeOutProgress: _animStartFadeOut * (1.0 - t),
+        keepViewportFraction: _animKeepFraction,
+        fadeInProgress: 1.0,
+        stableIds: null,
+      );
+    }
   }
 
   void _animateToRest({
     required double fromScale,
-    required double fromOpacity,
+    Set<String>? fadeInStableIds,
+    double fromFadeOut = 0.0,
+    double keepFraction = 1.0,
     int durationMs = 340,
   }) {
     if (MediaQuery.disableAnimationsOf(context)) {
-      _visual.value = (scale: 1.0, opacity: 1.0);
+      _visualScale.value = 1.0;
+      _animFadeInStableIds = null;
+      _animStartFadeOut = 0.0;
+      _tileTransition.value = const PinchTileTransition.idle();
       return;
     }
     _animStartScale = fromScale;
-    _animStartOpacity = fromOpacity;
-    _visual.value = (scale: fromScale, opacity: fromOpacity);
+    _animFadeInStableIds = fadeInStableIds;
+    _animStartFadeOut = fromFadeOut;
+    _animKeepFraction = keepFraction;
+    _visualScale.value = fromScale;
+    if (fadeInStableIds != null) {
+      _tileTransition.value = PinchTileTransition(
+        fadeOutProgress: 0.0,
+        keepViewportFraction: 1.0,
+        fadeInProgress: 0.0,
+        stableIds: fadeInStableIds,
+      );
+    } else if (fromFadeOut > 0.0) {
+      _tileTransition.value = PinchTileTransition(
+        fadeOutProgress: fromFadeOut,
+        keepViewportFraction: keepFraction,
+        fadeInProgress: 1.0,
+        stableIds: null,
+      );
+    } else {
+      _tileTransition.value = const PinchTileTransition.idle();
+    }
     _animController.duration = Duration(milliseconds: durationMs);
     _animController.forward(from: 0.0);
     _syncHiResPause();
@@ -2077,13 +2179,14 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
     if (_pointers.length < 2) {
       _baseDistance = null;
       _limitHapticFired = false;
-      final cur = _visual.value;
-      if (((cur.scale - 1.0).abs() > 0.0005 ||
-              (cur.opacity - 1.0).abs() > 0.002) &&
+      final curScale = _visualScale.value;
+      final curFadeOut = _tileTransition.value.fadeOutProgress;
+      if (((curScale - 1.0).abs() > 0.0005 || curFadeOut > 0.002) &&
           !_animController.isAnimating) {
         _animateToRest(
-          fromScale: cur.scale,
-          fromOpacity: cur.opacity,
+          fromScale: curScale,
+          fromFadeOut: curFadeOut,
+          keepFraction: _tileTransition.value.keepViewportFraction,
           durationMs: 280,
         );
       }
@@ -2102,7 +2205,8 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
       _hiResController?.setExternalScrolling(false);
     }
     _animController.dispose();
-    _visual.dispose();
+    _visualScale.dispose();
+    _tileTransition.dispose();
     super.dispose();
   }
 
@@ -2110,121 +2214,132 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
   Widget build(BuildContext context) {
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
 
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (e) {
-        _pointers[e.pointer] = e.position;
-        if (_pointers.length >= 2) {
-          if (_pointers.length == 2) {
-            final pts = _pointers.values.toList();
-            _baseDistance = (pts[0] - pts[1]).distance;
-            _limitHapticFired = false;
-          }
-          if (!_pinching) {
-            _pinching = true;
-            _syncHiResPause();
-            final sc = widget.scrollController;
-            if (sc != null && sc.hasClients) {
-              sc.jumpTo(sc.offset);
-            }
-            widget.onPinchChanged?.call(true);
-          }
-        }
-      },
-      onPointerMove: (e) {
-        _pointers[e.pointer] = e.position;
-        if (_pointers.length == 2 &&
-            _baseDistance != null &&
-            _baseDistance! > 20) {
-          final pts = _pointers.values.toList();
-          final currentDist = (pts[0] - pts[1]).distance;
-          final ratio = currentDist / _baseDistance!;
-          final settings = ref.read(settingsNotifierProvider);
-          final cols = normalizeGridColumns(
-            widget.isAlbumGrid
-                ? settings.albumGridColumns
-                : settings.gridColumns,
-          );
-          final idx = kGridColumnOptions.indexOf(cols);
-
-          void applyCols(int nextCols) {
-            ref.read(settingsNotifierProvider.notifier).update(
-                  (s) => widget.isAlbumGrid
-                      ? s.copyWith(albumGridColumns: nextCols)
-                      : s.copyWith(gridColumns: nextCols),
-                );
-          }
-
-          if (ratio > 1.35 && idx > 0) {
-            HapticFeedback.selectionClick();
-            applyCols(kGridColumnOptions[idx - 1]);
-            _baseDistance = currentDist;
-            _limitHapticFired = false;
-            _animateToRest(
-              fromScale: 1.0 - _stepZoomInDelta,
-              fromOpacity: _zoomInStartOpacity,
-              durationMs: 340,
-            );
-          } else if (ratio < 0.72 && idx < kGridColumnOptions.length - 1) {
-            HapticFeedback.selectionClick();
-            applyCols(kGridColumnOptions[idx + 1]);
-            _baseDistance = currentDist;
-            _limitHapticFired = false;
-            _animateToRest(
-              fromScale: 1.0 + _stepZoomOutDelta,
-              fromOpacity: _zoomOutMinOpacity,
-              durationMs: 340,
-            );
-          } else if (!reducedMotion && !_animController.isAnimating) {
-            final atMinLimit = idx == 0 && ratio > 1.0;
-            final atMaxLimit =
-                idx == kGridColumnOptions.length - 1 && ratio < 1.0;
-            final cur = _visual.value;
-
-            if (atMinLimit || atMaxLimit) {
-              final raw = ratio - 1.0;
-              // Asymptotic rubber-band resistance at column limits.
-              final resisted = (raw / (1.0 + raw.abs() * 3.8)) * 0.07;
-              final targetScale =
-                  1.0 + resisted.clamp(-_maxLimitDelta, _maxLimitDelta);
-              _visual.value = (
-                scale: cur.scale + (targetScale - cur.scale) * 0.35,
-                opacity: cur.opacity + (1.0 - cur.opacity) * 0.35,
-              );
-              if (!_limitHapticFired && (ratio > 1.25 || ratio < 0.78)) {
-                _limitHapticFired = true;
-                HapticFeedback.lightImpact();
-              }
-            } else {
+    return PinchZoomGridScope(
+      transition: _tileTransition,
+      registerTile: _registerTile,
+      unregisterTile: _unregisterTile,
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (e) {
+          _pointers[e.pointer] = e.position;
+          if (_pointers.length >= 2) {
+            if (_pointers.length == 2) {
+              final pts = _pointers.values.toList();
+              _baseDistance = (pts[0] - pts[1]).distance;
               _limitHapticFired = false;
-              final targetScale = 1.0 +
-                  ((ratio - 1.0) * 0.10).clamp(-_maxLiveDelta, _maxLiveDelta);
-              // Fade out gently while pinching smaller; stay clear while pinching larger.
-              final pinchInProgress =
-                  ratio < 1.0 ? ((1.0 - ratio) / 0.28).clamp(0.0, 1.0) : 0.0;
-              final targetOpacity =
-                  1.0 - pinchInProgress * (1.0 - _zoomOutMinOpacity);
-              _visual.value = (
-                scale: cur.scale + (targetScale - cur.scale) * 0.38,
-                opacity: cur.opacity + (targetOpacity - cur.opacity) * 0.38,
-              );
+            }
+            if (!_pinching) {
+              _pinching = true;
+              _syncHiResPause();
+              final sc = widget.scrollController;
+              if (sc != null && sc.hasClients) {
+                sc.jumpTo(sc.offset);
+              }
+              widget.onPinchChanged?.call(true);
             }
           }
-        }
-      },
-      onPointerUp: (e) => _onPointerRemoved(e.pointer),
-      onPointerCancel: (e) => _onPointerRemoved(e.pointer),
-      child: ValueListenableBuilder<({double scale, double opacity})>(
-        valueListenable: _visual,
-        builder: (_, v, child) => Opacity(
-          opacity: v.opacity.clamp(0.0, 1.0),
-          child: Transform.scale(
-            scale: v.scale,
+        },
+        onPointerMove: (e) {
+          _pointers[e.pointer] = e.position;
+          if (_pointers.length == 2 &&
+              _baseDistance != null &&
+              _baseDistance! > 20) {
+            final pts = _pointers.values.toList();
+            final currentDist = (pts[0] - pts[1]).distance;
+            final ratio = currentDist / _baseDistance!;
+            final settings = ref.read(settingsNotifierProvider);
+            final cols = normalizeGridColumns(
+              widget.isAlbumGrid
+                  ? settings.albumGridColumns
+                  : settings.gridColumns,
+            );
+            final idx = kGridColumnOptions.indexOf(cols);
+
+            void applyCols(int nextCols) {
+              ref.read(settingsNotifierProvider.notifier).update(
+                    (s) => widget.isAlbumGrid
+                        ? s.copyWith(albumGridColumns: nextCols)
+                        : s.copyWith(gridColumns: nextCols),
+                  );
+            }
+
+            if (ratio > 1.35 && idx > 0) {
+              HapticFeedback.selectionClick();
+              applyCols(kGridColumnOptions[idx - 1]);
+              _baseDistance = currentDist;
+              _limitHapticFired = false;
+              _animateToRest(
+                fromScale: 1.0 - _stepZoomInDelta,
+                durationMs: 340,
+              );
+            } else if (ratio < 0.72 && idx < kGridColumnOptions.length - 1) {
+              HapticFeedback.selectionClick();
+              final stableIds = Set<String>.from(_mountedTileIds);
+              applyCols(kGridColumnOptions[idx + 1]);
+              _baseDistance = currentDist;
+              _limitHapticFired = false;
+              _animateToRest(
+                fromScale: 1.0 + _stepZoomOutDelta,
+                fadeInStableIds: stableIds,
+                durationMs: 340,
+              );
+            } else if (!reducedMotion && !_animController.isAnimating) {
+              final atMinLimit = idx == 0 && ratio > 1.0;
+              final atMaxLimit =
+                  idx == kGridColumnOptions.length - 1 && ratio < 1.0;
+              final curScale = _visualScale.value;
+
+              if (atMinLimit || atMaxLimit) {
+                final raw = ratio - 1.0;
+                // Asymptotic rubber-band resistance at column limits.
+                final resisted = (raw / (1.0 + raw.abs() * 3.8)) * 0.07;
+                final targetScale =
+                    1.0 + resisted.clamp(-_maxLimitDelta, _maxLimitDelta);
+                _visualScale.value = curScale + (targetScale - curScale) * 0.35;
+                if (!_tileTransition.value.isIdle) {
+                  _tileTransition.value = const PinchTileTransition.idle();
+                }
+                if (!_limitHapticFired && (ratio > 1.25 || ratio < 0.78)) {
+                  _limitHapticFired = true;
+                  HapticFeedback.lightImpact();
+                }
+              } else {
+                _limitHapticFired = false;
+                final targetScale = 1.0 +
+                    ((ratio - 1.0) * 0.10).clamp(-_maxLiveDelta, _maxLiveDelta);
+                _visualScale.value = curScale + (targetScale - curScale) * 0.38;
+
+                // When pinching toward fewer columns, fade out only trailing tiles that will leave.
+                if (ratio > 1.0 && idx > 0) {
+                  final nextCols = kGridColumnOptions[idx - 1];
+                  final keepFraction =
+                      ((nextCols / cols) * (nextCols / cols)).clamp(0.35, 0.85);
+                  final targetFade = ((ratio - 1.0) / 0.35).clamp(0.0, 1.0);
+                  final curFade = _tileTransition.value.fadeOutProgress;
+                  _tileTransition.value = PinchTileTransition(
+                    fadeOutProgress: curFade + (targetFade - curFade) * 0.38,
+                    keepViewportFraction: keepFraction,
+                    fadeInProgress: 1.0,
+                    stableIds: null,
+                  );
+                } else if (!_tileTransition.value.isIdle) {
+                  _tileTransition.value = const PinchTileTransition.idle();
+                }
+              }
+            }
+          }
+        },
+        onPointerUp: (e) => _onPointerRemoved(e.pointer),
+        onPointerCancel: (e) => _onPointerRemoved(e.pointer),
+        child: ValueListenableBuilder<double>(
+          valueListenable: _visualScale,
+          builder: (_, scale, child) => Transform.scale(
+            scale: scale,
             alignment: Alignment.center,
             child: child,
           ),
+          child: widget.child,
         ),
-        child: widget.child,
       ),
     );
   }

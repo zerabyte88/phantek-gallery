@@ -69,6 +69,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
   final Set<String> _selected = {};
   bool _selecting = false;
   bool _isPinching = false;
+  bool _isPinchBusy = false;
   FilterOption _filter = FilterOption.all;
   SortOption? _sort;
   bool _flattenSubfolders = true;
@@ -285,6 +286,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
       _pageController.jumpTo(_pageController.offset);
     }
     setState(() => _isPinching = pinching);
+  }
+
+  void _setPinchBusy(bool busy) {
+    if (_isPinchBusy == busy) return;
+    setState(() => _isPinchBusy = busy);
   }
 
   void _toggleSelect(String id) {
@@ -1205,11 +1211,13 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                       ),
                     )
                   : isShowingSubfolderGrid
-                      ? GridHiResScope(
-                          child: PinchZoomGridListener(
-                            scrollController: _subfolderScrollController,
-                            onPinchChanged: _setPinching,
-                            isAlbumGrid: true,
+                      ? PinchZoomGridListener(
+                          scrollController: _subfolderScrollController,
+                          onPinchChanged: _setPinching,
+                          onBusyChanged: _setPinchBusy,
+                          isAlbumGrid: true,
+                          child: GridHiResScope(
+                            enabled: !_isPinchBusy,
                             child: FastScrollHandle(
                               controller: _subfolderScrollController,
                               child: GridView.builder(
@@ -1260,93 +1268,95 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                             ),
                           ),
                         )
-                      : NotificationListener<ScrollNotification>(
-                          onNotification: (notification) {
-                            if (notification is ScrollStartNotification &&
-                                notification.dragDetails != null &&
-                                (_isTabTapTransition ||
-                                    _pendingTapTargetPage != null)) {
-                              _tabTapTimer?.cancel();
-                              setState(() {
-                                _isTabTapTransition = false;
-                                _pendingTapTargetPage = null;
-                              });
-                            }
-                            return false;
-                          },
-                          child: PageView.builder(
-                            controller: _pageController,
-                            itemCount: _tabs.length,
-                            onPageChanged: _onPageChanged,
-                            physics: (_selecting || _isPinching)
-                                ? const NeverScrollableScrollPhysics()
-                                : const PageScrollPhysics(),
-                            itemBuilder: (context, index) {
-                              final tab = _tabs[index];
-                              final pageItems = _memoizedByTab[tab]!;
-                              return _KeepAliveAlbumPage(
-                                child: HeroMode(
-                                  enabled: _filter == tab,
-                                  child: GridHiResScope(
+                      : PinchZoomGridListener(
+                          scrollController: _scrollControllers[_filter],
+                          onPinchChanged: _setPinching,
+                          onBusyChanged: _setPinchBusy,
+                          child: NotificationListener<ScrollNotification>(
+                            onNotification: (notification) {
+                              if (notification is ScrollStartNotification &&
+                                  notification.dragDetails != null &&
+                                  (_isTabTapTransition ||
+                                      _pendingTapTargetPage != null)) {
+                                _tabTapTimer?.cancel();
+                                setState(() {
+                                  _isTabTapTransition = false;
+                                  _pendingTapTargetPage = null;
+                                });
+                              }
+                              return false;
+                            },
+                            child: PageView.builder(
+                              controller: _pageController,
+                              itemCount: _tabs.length,
+                              onPageChanged: _onPageChanged,
+                              physics: (_selecting || _isPinching)
+                                  ? const NeverScrollableScrollPhysics()
+                                  : const PageScrollPhysics(),
+                              itemBuilder: (context, index) {
+                                final tab = _tabs[index];
+                                final pageItems = _memoizedByTab[tab]!;
+                                return _KeepAliveAlbumPage(
+                                  child: HeroMode(
                                     enabled: _filter == tab,
-                                    child: pageItems.isEmpty
-                                        ? Center(
-                                            child: Column(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  _searchQuery.isNotEmpty
-                                                      ? Icons
-                                                          .search_off_outlined
-                                                      : Icons
-                                                          .photo_library_outlined,
-                                                  size: 56,
-                                                  color: cs.onSurfaceVariant
-                                                      .withValues(alpha: 0.45),
-                                                ),
-                                                const SizedBox(height: 12),
-                                                Padding(
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                      horizontal: 24),
-                                                  child: Text(
+                                    child: GridHiResScope(
+                                      enabled: _filter == tab && !_isPinchBusy,
+                                      child: pageItems.isEmpty
+                                          ? Center(
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
                                                     _searchQuery.isNotEmpty
-                                                        ? context.tr
-                                                            .noMediaMatching(
-                                                                _searchQuery)
-                                                        : 'No ${tab.label.toLowerCase()} in this album',
-                                                    textAlign: TextAlign.center,
-                                                    style: TextStyle(
-                                                      fontSize: 15,
-                                                      color:
-                                                          cs.onSurfaceVariant,
+                                                        ? Icons
+                                                            .search_off_outlined
+                                                        : Icons
+                                                            .photo_library_outlined,
+                                                    size: 56,
+                                                    color: cs.onSurfaceVariant
+                                                        .withValues(
+                                                            alpha: 0.45),
+                                                  ),
+                                                  const SizedBox(height: 12),
+                                                  Padding(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 24),
+                                                    child: Text(
+                                                      _searchQuery.isNotEmpty
+                                                          ? context.tr
+                                                              .noMediaMatching(
+                                                                  _searchQuery)
+                                                          : 'No ${tab.label.toLowerCase()} in this album',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: TextStyle(
+                                                        fontSize: 15,
+                                                        color:
+                                                            cs.onSurfaceVariant,
+                                                      ),
                                                     ),
                                                   ),
-                                                ),
-                                                if (_searchQuery
-                                                    .isNotEmpty) ...[
-                                                  const SizedBox(height: 16),
-                                                  OutlinedButton.icon(
-                                                    key: const ValueKey(
-                                                        'album_clear_search_button'),
-                                                    onPressed: _closeSearch,
-                                                    icon: const Icon(
-                                                      Icons.close_rounded,
-                                                      size: 16,
+                                                  if (_searchQuery
+                                                      .isNotEmpty) ...[
+                                                    const SizedBox(height: 16),
+                                                    OutlinedButton.icon(
+                                                      key: const ValueKey(
+                                                          'album_clear_search_button'),
+                                                      onPressed: _closeSearch,
+                                                      icon: const Icon(
+                                                        Icons.close_rounded,
+                                                        size: 16,
+                                                      ),
+                                                      label: Text(
+                                                        context.tr.clearSearch,
+                                                      ),
                                                     ),
-                                                    label: Text(
-                                                      context.tr.clearSearch,
-                                                    ),
-                                                  ),
+                                                  ],
                                                 ],
-                                              ],
-                                            ),
-                                          )
-                                        : PinchZoomGridListener(
-                                            scrollController:
-                                                _scrollControllers[tab]!,
-                                            onPinchChanged: _setPinching,
-                                            child: FastScrollHandle(
+                                              ),
+                                            )
+                                          : FastScrollHandle(
                                               controller:
                                                   _scrollControllers[tab]!,
                                               labelBuilder: (fraction) =>
@@ -1444,11 +1454,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                                 ),
                                               ),
                                             ),
-                                          ),
+                                    ),
                                   ),
-                                ),
-                              );
-                            },
+                                );
+                              },
+                            ),
                           ),
                         ),
             ),

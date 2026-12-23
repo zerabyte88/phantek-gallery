@@ -7,6 +7,7 @@ import '../../../../core/services/psd_service.dart';
 import '../../../../core/services/thumbnail_service.dart';
 import '../../../../core/utils/media_utils.dart';
 import 'grid_hi_res_scope.dart';
+import '../gallery_screen.dart' show PinchTileTransition, PinchZoomGridScope;
 import 'shimmer_loading_tile.dart';
 
 /// Gallery grid thumbnail item.
@@ -39,6 +40,7 @@ class MediaGridItem extends StatefulWidget {
 class _MediaGridItemState extends State<MediaGridItem> {
   Future<Uint8List?>? _thumbFuture;
   GridHiResController? _hiResController;
+  PinchZoomGridScope? _pinchScope;
   bool _hiResActive = false;
   bool _hiResInFlight = false;
   int _hiResWidth = 768;
@@ -54,6 +56,12 @@ class _MediaGridItemState extends State<MediaGridItem> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final nextPinch = PinchZoomGridScope.maybeOf(context);
+    if (nextPinch != _pinchScope) {
+      _pinchScope?.unregisterTile(widget.item.id);
+      _pinchScope = nextPinch;
+      _pinchScope?.registerTile(widget.item.id);
+    }
     final next = GridHiResScope.maybeOf(context);
     if (next != _hiResController) {
       _hiResController?.removeListener(_onHiResStateChanged);
@@ -74,6 +82,10 @@ class _MediaGridItemState extends State<MediaGridItem> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item.id != widget.item.id ||
         oldWidget.item.path != widget.item.path) {
+      if (oldWidget.item.id != widget.item.id) {
+        _pinchScope?.unregisterTile(oldWidget.item.id);
+        _pinchScope?.registerTile(widget.item.id);
+      }
       _downgradeToLowRes(triggerRebuild: false);
       _initThumbnail();
       if (_hiResController?.value.active == true) {
@@ -91,9 +103,32 @@ class _MediaGridItemState extends State<MediaGridItem> {
 
   @override
   void dispose() {
+    _pinchScope?.unregisterTile(widget.item.id);
     _hiResController?.removeListener(_onHiResStateChanged);
     _downgradeToLowRes(triggerRebuild: false);
     super.dispose();
+  }
+
+  double _computeSelectiveOpacity(PinchTileTransition t) {
+    if (t.isIdle) return 1.0;
+    if (t.stableIds != null) {
+      return t.stableIds!.contains(widget.item.id) ? 1.0 : t.fadeInProgress;
+    }
+    if (t.fadeOutProgress > 0.0) {
+      final ro = context.findRenderObject();
+      if (ro is RenderBox && ro.hasSize && ro.attached) {
+        final viewportH = MediaQuery.sizeOf(context).height;
+        if (viewportH > 0) {
+          final tileCenterY =
+              ro.localToGlobal(Offset(0, ro.size.height * 0.5)).dy;
+          final fraction = (tileCenterY / viewportH).clamp(0.0, 1.0);
+          if (fraction >= t.keepViewportFraction) {
+            return (1.0 - t.fadeOutProgress * 0.88).clamp(0.12, 1.0);
+          }
+        }
+      }
+    }
+    return 1.0;
   }
 
   void _evictHiResProvider() {
@@ -412,7 +447,7 @@ class _MediaGridItemState extends State<MediaGridItem> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
 
-    return RepaintBoundary(
+    final tile = RepaintBoundary(
       child: GestureDetector(
         onTap: widget.onTap,
         onLongPress: widget.onLongPress,
@@ -509,6 +544,19 @@ class _MediaGridItemState extends State<MediaGridItem> {
           ],
         ),
       ),
+    );
+
+    final pinchTransition = _pinchScope?.transition;
+    if (pinchTransition == null) return tile;
+
+    return ValueListenableBuilder<PinchTileTransition>(
+      valueListenable: pinchTransition,
+      builder: (context, t, child) {
+        final opacity = _computeSelectiveOpacity(t);
+        if (opacity >= 0.999) return child!;
+        return Opacity(opacity: opacity, child: child);
+      },
+      child: tile,
     );
   }
 }
