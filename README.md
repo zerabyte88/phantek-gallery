@@ -5,7 +5,7 @@
 
   **Offline Android gallery for photos, videos, PSD files, and manga, with on-device OCR and OpenAI-compatible API dialogue translation.**
 
-  [![Version](https://img.shields.io/badge/Version-v2.20.0-3b82f6.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
+  [![Version](https://img.shields.io/badge/Version-v2.20.1-3b82f6.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-10b981.svg?style=flat-square&logo=android&logoColor=white)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Architecture](https://img.shields.io/badge/Arch-arm64--v8a-8b5cf6.svg?style=flat-square&logo=arm&logoColor=white)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Engine](https://img.shields.io/badge/Engine-Flutter%20%7C%20OpenAI--Compatible-6366f1.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
@@ -31,7 +31,7 @@ For comic and manga readers, Phantek Gallery pairs on-device OCR (**Google ML Ki
 ### Gallery & Viewing
 
 - **Fast Startup & Large-Library Thumbnail Pipeline**: Native Android bulk MediaStore scanning, background isolate JSON caching, non-blocking disk cache indexing, top-first thumbnail queue ordering (with deferred hi-res upgrades while initial thumbnails load), and single-pass tab sorting with lazy album grouping.
-- **Responsive Grid & Smooth Pinch-to-Zoom**: Choose between **3, 4, 6, or 8 columns** from Settings or step through column densities directly on the gallery using a 2-finger pinch gesture with smooth scale transitions and automatic scroll locking so the grid stays steady while pinching.
+- **Responsive Grid & Smooth Pinch-to-Zoom**: Choose between **3, 4, 6, or 8 columns** from Settings or step through column densities directly on the gallery and inside album folders using a 2-finger pinch gesture with smooth GPU-composited scale transitions, subtle boundary resistance at min/max limits, and automatic scroll locking.
 - **Fast Navigation & Selection**: Instant tab switching across grid and album views, virtualized date-grouped timeline, right-edge fast-scroll handle with Month/Year indicator, frosted-blur search across grid and albums, and hold-and-drag range selection.
 - **Viewport-Aware Idle Hi-Res Thumbnails**: Automatically sharpens visible photo, video, and PSD thumbnails once scrolling settles so fine details stay readable without opening each item, then reverts and evicts hi-res bitmaps when scrolling resumes.
 - **PSD Layer Viewer**: Open Adobe Photoshop (`.psd`) documents with embedded JPEG previews and a dedicated sheet to toggle individual layer visibility.
@@ -49,14 +49,14 @@ For comic and manga readers, Phantek Gallery pairs on-device OCR (**Google ML Ki
 
 ### Privacy & Security
 
-- **Local-First & Private**: No analytics and no tracking. Gallery browsing and OCR run 100% on-device; translation requests go only to the OpenAI-compatible endpoint you configure.
+- **Local-First & Private**: No analytics and no tracking. Gallery browsing and OCR run 100% on-device; translation requests go only to the OpenAI-compatible endpoint you configure, and saved API keys are encrypted via **Android Keystore (AES-256-GCM)**.
 - **Biometric App Lock**: Fingerprint, face unlock, or device PIN lock screen with configurable auto-lock timeout (*Immediately*, *30s*, *1m*, *5m*).
 - **Screen Protection**: Optional Android `FLAG_SECURE` toggle to block screenshots, screen recordings, and task-switcher previews.
 - **Recycle Bin**: Staged `.trash` directory with configurable auto-purge intervals (7, 14, 30 days, or never), drag selection, and confirmation prompts for both restore and permanent delete actions.
 
 ### Personalization
 
-- **Visual Themes & Header Control**: *Dark Mode*, *Light Mode*, *Sunlight*, *Snowfall*, *Midnight*, and *Sakura* with dynamic theme headers that pause automatically when covered or backgrounded, plus a toggle in Settings to enable or disable the **Phantek Header Animation**.
+- **Visual Themes & Header Control**: *Dark Mode*, *Light Mode*, *Sunlight*, *Snowfall*, *Midnight*, and *Sakura* with dynamic theme headers that pause automatically when covered or backgrounded, plus a toggle in Settings to show or hide the **Phantek Header**.
 - **22 Languages**: Sorted A-Z by native language name.
 
 ---

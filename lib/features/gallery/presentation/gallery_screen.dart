@@ -987,7 +987,9 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
             },
             child: _selecting
                 ? Text('${_selected.length} ${context.tr.selected}')
-                : const AnimatedFlameTitle(title: 'Phantek'),
+                : (settings.animateHeaderTitle
+                    ? const AnimatedFlameTitle(title: 'Phantek')
+                    : const SizedBox.shrink()),
           ),
           actions: [
             AnimatedBuilder(
@@ -1972,11 +1974,13 @@ class PinchZoomGridListener extends ConsumerStatefulWidget {
     required this.child,
     this.scrollController,
     this.onPinchChanged,
+    this.isAlbumGrid = false,
   });
 
   final Widget child;
   final ScrollController? scrollController;
   final ValueChanged<bool>? onPinchChanged;
+  final bool isAlbumGrid;
 
   @override
   ConsumerState<PinchZoomGridListener> createState() =>
@@ -1985,12 +1989,17 @@ class PinchZoomGridListener extends ConsumerStatefulWidget {
 
 class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
     with SingleTickerProviderStateMixin {
+  static const double _maxLiveDelta = 0.04;
+  static const double _maxLimitDelta = 0.018;
+  static const double _stepSettleDelta = 0.045;
+
   final Map<int, Offset> _pointers = {};
   double? _baseDistance;
   bool _pinching = false;
+  bool _limitHapticFired = false;
 
   late final AnimationController _scaleController;
-  double _visualScale = 1.0;
+  final ValueNotifier<double> _visualScale = ValueNotifier<double>(1.0);
   double _animStartScale = 1.0;
 
   @override
@@ -1998,54 +2007,52 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
     super.initState();
     _scaleController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 240),
+      duration: const Duration(milliseconds: 320),
     )..addListener(_onScaleTick);
   }
 
   void _onScaleTick() {
-    final t = Curves.easeOutCubic.transform(_scaleController.value);
-    final next = _animStartScale + (1.0 - _animStartScale) * t;
-    if ((next - _visualScale).abs() > 0.0005) {
-      setState(() => _visualScale = next);
-    }
+    final t = Curves.easeOutQuart.transform(_scaleController.value);
+    _visualScale.value = _animStartScale + (1.0 - _animStartScale) * t;
   }
 
-  void _animateScaleToRest(double fromScale, {int durationMs = 240}) {
+  void _animateScaleToRest(double fromScale, {int durationMs = 320}) {
     if (MediaQuery.disableAnimationsOf(context)) {
-      if (_visualScale != 1.0) setState(() => _visualScale = 1.0);
+      _visualScale.value = 1.0;
       return;
     }
     _animStartScale = fromScale;
+    _visualScale.value = fromScale;
     _scaleController.duration = Duration(milliseconds: durationMs);
     _scaleController.forward(from: 0.0);
   }
 
-  void _endPinchIfNoPointers() {
+  void _onPointerRemoved(int pointer) {
+    _pointers.remove(pointer);
+    if (_pointers.length < 2) {
+      _baseDistance = null;
+      _limitHapticFired = false;
+      if ((_visualScale.value - 1.0).abs() > 0.0005 &&
+          !_scaleController.isAnimating) {
+        _animateScaleToRest(_visualScale.value, durationMs: 260);
+      }
+    }
     if (_pointers.isEmpty && _pinching) {
       _pinching = false;
       widget.onPinchChanged?.call(false);
-      if ((_visualScale - 1.0).abs() > 0.001 && !_scaleController.isAnimating) {
-        _animateScaleToRest(_visualScale, durationMs: 180);
-      }
     }
   }
 
   @override
   void dispose() {
     _scaleController.dispose();
+    _visualScale.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    final animatedChild = (_visualScale - 1.0).abs() > 0.0005
-        ? Transform.scale(
-            scale: _visualScale,
-            alignment: Alignment.center,
-            child: widget.child,
-          )
-        : widget.child;
 
     return Listener(
       onPointerDown: (e) {
@@ -2054,6 +2061,7 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
           if (_pointers.length == 2) {
             final pts = _pointers.values.toList();
             _baseDistance = (pts[0] - pts[1]).distance;
+            _limitHapticFired = false;
           }
           if (!_pinching) {
             _pinching = true;
@@ -2073,44 +2081,69 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
           final pts = _pointers.values.toList();
           final currentDist = (pts[0] - pts[1]).distance;
           final ratio = currentDist / _baseDistance!;
+          final settings = ref.read(settingsNotifierProvider);
           final cols = normalizeGridColumns(
-            ref.read(settingsNotifierProvider).gridColumns,
+            widget.isAlbumGrid
+                ? settings.albumGridColumns
+                : settings.gridColumns,
           );
           final idx = kGridColumnOptions.indexOf(cols);
 
+          void applyCols(int nextCols) {
+            ref.read(settingsNotifierProvider.notifier).update(
+                  (s) => widget.isAlbumGrid
+                      ? s.copyWith(albumGridColumns: nextCols)
+                      : s.copyWith(gridColumns: nextCols),
+                );
+          }
+
           if (ratio > 1.35 && idx > 0) {
             HapticFeedback.selectionClick();
-            ref.read(settingsNotifierProvider.notifier).update(
-                  (s) => s.copyWith(gridColumns: kGridColumnOptions[idx - 1]),
-                );
+            applyCols(kGridColumnOptions[idx - 1]);
             _baseDistance = currentDist;
-            _animateScaleToRest(0.90, durationMs: 240);
+            _limitHapticFired = false;
+            _animateScaleToRest(1.0 - _stepSettleDelta, durationMs: 320);
           } else if (ratio < 0.72 && idx < kGridColumnOptions.length - 1) {
             HapticFeedback.selectionClick();
-            ref.read(settingsNotifierProvider.notifier).update(
-                  (s) => s.copyWith(gridColumns: kGridColumnOptions[idx + 1]),
-                );
+            applyCols(kGridColumnOptions[idx + 1]);
             _baseDistance = currentDist;
-            _animateScaleToRest(1.10, durationMs: 240);
+            _limitHapticFired = false;
+            _animateScaleToRest(1.0 + _stepSettleDelta, durationMs: 320);
           } else if (!reducedMotion && !_scaleController.isAnimating) {
-            final liveScale = (1.0 + (ratio - 1.0) * 0.20).clamp(0.90, 1.10);
-            if ((liveScale - _visualScale).abs() > 0.002) {
-              setState(() => _visualScale = liveScale);
+            final atMinLimit = idx == 0 && ratio > 1.0;
+            final atMaxLimit =
+                idx == kGridColumnOptions.length - 1 && ratio < 1.0;
+
+            if (atMinLimit || atMaxLimit) {
+              final raw = ratio - 1.0;
+              // Asymptotic rubber-band resistance at column limits.
+              final resisted = (raw / (1.0 + raw.abs() * 3.5)) * 0.08;
+              _visualScale.value =
+                  1.0 + resisted.clamp(-_maxLimitDelta, _maxLimitDelta);
+              if (!_limitHapticFired && (ratio > 1.25 || ratio < 0.78)) {
+                _limitHapticFired = true;
+                HapticFeedback.lightImpact();
+              }
+            } else {
+              _limitHapticFired = false;
+              final delta =
+                  ((ratio - 1.0) * 0.11).clamp(-_maxLiveDelta, _maxLiveDelta);
+              _visualScale.value = 1.0 + delta;
             }
           }
         }
       },
-      onPointerUp: (e) {
-        _pointers.remove(e.pointer);
-        if (_pointers.length < 2) _baseDistance = null;
-        _endPinchIfNoPointers();
-      },
-      onPointerCancel: (e) {
-        _pointers.remove(e.pointer);
-        if (_pointers.length < 2) _baseDistance = null;
-        _endPinchIfNoPointers();
-      },
-      child: animatedChild,
+      onPointerUp: (e) => _onPointerRemoved(e.pointer),
+      onPointerCancel: (e) => _onPointerRemoved(e.pointer),
+      child: ValueListenableBuilder<double>(
+        valueListenable: _visualScale,
+        builder: (_, scale, child) => Transform.scale(
+          scale: scale,
+          alignment: Alignment.center,
+          child: child,
+        ),
+        child: widget.child,
+      ),
     );
   }
 }

@@ -78,4 +78,100 @@ void main() {
     await tester.pumpAndSettle();
     expect(scrollController.offset, greaterThan(200.0));
   });
+
+  testWidgets('PinchZoomGridListener updates albumGridColumns when isAlbumGrid',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await SettingsService.init();
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: PinchZoomGridListener(
+              isAlbumGrid: true,
+              child: ColoredBox(
+                  color: Colors.transparent, child: SizedBox.expand()),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(container.read(settingsNotifierProvider).albumGridColumns, 3);
+
+    final p1 = await tester.startGesture(const Offset(100, 260), pointer: 1);
+    final p2 = await tester.startGesture(const Offset(300, 340), pointer: 2);
+    await tester.pump();
+    await p1.moveBy(const Offset(60, -100));
+    await p2.moveBy(const Offset(-60, -100));
+    await tester.pump();
+    await p1.up();
+    await p2.up();
+    await tester.pumpAndSettle();
+
+    expect(container.read(settingsNotifierProvider).albumGridColumns, 4);
+    expect(container.read(settingsNotifierProvider).gridColumns, 3);
+  });
+
+  testWidgets(
+      'PinchZoomGridListener gives subtle bounded nudge at min column limit',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await SettingsService.init();
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: PinchZoomGridListener(
+              child: ColoredBox(
+                color: Colors.transparent,
+                child: SizedBox.expand(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // Already at minimum (3 columns); pinching outward should stay at 3 with a tiny scale nudge.
+    final p1 = await tester.startGesture(const Offset(180, 300), pointer: 1);
+    final p2 = await tester.startGesture(const Offset(220, 300), pointer: 2);
+    await tester.pump();
+    await p1.moveBy(const Offset(-120, 0));
+    await p2.moveBy(const Offset(120, 0));
+    await tester.pump();
+
+    expect(container.read(settingsNotifierProvider).gridColumns, 3);
+    final transform = tester.widget<Transform>(
+      find.descendant(
+        of: find.byType(PinchZoomGridListener),
+        matching: find.byType(Transform),
+      ),
+    );
+    final scale = transform.transform.getMaxScaleOnAxis();
+    expect(scale, greaterThan(1.0));
+    expect(scale, lessThanOrEqualTo(1.02));
+
+    await p1.up();
+    await p2.up();
+    await tester.pumpAndSettle();
+
+    final settled = tester.widget<Transform>(
+      find.descendant(
+        of: find.byType(PinchZoomGridListener),
+        matching: find.byType(Transform),
+      ),
+    );
+    expect(settled.transform.getMaxScaleOnAxis(), closeTo(1.0, 0.001));
+  });
 }

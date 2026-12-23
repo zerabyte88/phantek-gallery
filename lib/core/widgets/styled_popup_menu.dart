@@ -2,14 +2,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-/// Placement hint for [StyledMoreMenuButton] to position its popup cleanly
-/// relative to either a top AppBar or a bottom control bar.
 enum StyledMenuPlacement {
   topBar,
   bottomBar,
 }
 
-/// Action descriptor rendered inside [StyledMoreMenuButton].
 class StyledMenuAction<T> {
   const StyledMenuAction({
     required this.value,
@@ -28,8 +25,7 @@ class StyledMenuAction<T> {
   final bool isActive;
 }
 
-/// Shared 3-dot ("more") popup menu button with consistent surface, hairline
-/// border, compact content-hugging rows, and bar-aware placement.
+/// Shared 3-dot ("more") popup menu button with bar-aware placement.
 class StyledMoreMenuButton<T> extends StatelessWidget {
   const StyledMoreMenuButton({
     super.key,
@@ -125,7 +121,8 @@ class StyledMoreMenuButton<T> extends StatelessWidget {
         borderColor: borderColor,
         defaultFg: defaultFg,
         activeColor: colorScheme.primary,
-        barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+        barrierLabel:
+            MaterialLocalizations.of(context).modalBarrierDismissLabel,
       ),
     );
 
@@ -206,8 +203,9 @@ class _StyledPopupMenuRoute<T> extends PopupRoute<T> {
                   _buildMenuItem(context, actions[i]),
                   if (i < actions.length - 1)
                     Container(
-                      height: 1.0,
-                      color: borderColor,
+                      margin: const EdgeInsets.symmetric(horizontal: 12),
+                      height: 0.75,
+                      color: borderColor.withValues(alpha: 0.55),
                     ),
                 ],
               ],
@@ -258,6 +256,7 @@ class _StyledPopupMenuRoute<T> extends PopupRoute<T> {
           padding: const EdgeInsets.symmetric(horizontal: 14),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               SizedBox(
                 width: 20,
@@ -265,13 +264,7 @@ class _StyledPopupMenuRoute<T> extends PopupRoute<T> {
                   child: Icon(action.icon, size: 18, color: fg),
                 ),
               ),
-              const SizedBox(width: 10),
-              Container(
-                width: 1,
-                height: 16,
-                color: borderColor,
-              ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 18),
               Flexible(
                 fit: FlexFit.loose,
                 child: Text(
@@ -282,6 +275,7 @@ class _StyledPopupMenuRoute<T> extends PopupRoute<T> {
                     color: fg,
                     fontSize: 13.5,
                     fontWeight: FontWeight.w500,
+                    height: 1.2,
                   ),
                 ),
               ),

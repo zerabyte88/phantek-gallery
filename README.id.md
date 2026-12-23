@@ -5,7 +5,7 @@
 
   **Galeri Android offline untuk foto, video, file PSD, dan manga, lengkap dengan OCR lokal di perangkat serta terjemahan dialog via API OpenAI-compatible.**
 
-  [![Version](https://img.shields.io/badge/Version-v2.20.0-3b82f6.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
+  [![Version](https://img.shields.io/badge/Version-v2.20.1-3b82f6.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-10b981.svg?style=flat-square&logo=android&logoColor=white)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Architecture](https://img.shields.io/badge/Arch-arm64--v8a-8b5cf6.svg?style=flat-square&logo=arm&logoColor=white)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Engine](https://img.shields.io/badge/Engine-Flutter%20%7C%20OpenAI--Compatible-6366f1.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
@@ -31,7 +31,7 @@ Untuk pembaca komik dan manga, Phantek Gallery memadukan OCR lokal di perangkat 
 ### Galeri & Penampil
 
 - **Startup Cepat & Pipeline Thumbnail Koleksi Besar**: Pemindaian MediaStore massal native Android, cache JSON di background isolate, indeks disk cache non-blocking, prioritas antrean thumbnail dari atas layar (dengan peningkatan resolusi ditunda saat thumbnail awal dimuat), serta pengelompokan album secara lazy.
-- **Grid Responsif & Pinch-to-Zoom Mulus**: Pilih kepadatan **3, 4, 6, atau 8 kolom** lewat Pengaturan, atau ubah langsung di galeri menggunakan gesture cubit 2 jari dengan animasi skala mulus dan penguncian scroll otomatis agar grid tetap diam saat diperbesar/diperkecil.
+- **Grid Responsif & Pinch-to-Zoom Mulus**: Pilih kepadatan **3, 4, 6, atau 8 kolom** lewat Pengaturan, atau ubah langsung di galeri maupun di dalam folder album menggunakan gesture cubit 2 jari dengan transisi skala halus di GPU, efek pantulan kecil saat mentok batas, dan penguncian scroll otomatis.
 - **Navigasi & Seleksi Cepat**: Perpindahan tab instan antara tampilan grid dan album, timeline terkelompok berdasarkan tanggal, gagang fast-scroll di tepi kanan dengan indikator Bulan/Tahun, pencarian buram (frosted-blur) di grid dan album, serta seleksi tahan-dan-geser (drag-to-select).
 - **Thumbnail Hi-Res Otomatis Saat Diam**: Secara otomatis mempertajam thumbnail foto, video, dan PSD yang terlihat di layar saat guliran berhenti sehingga teks kecil dan detail mudah terbaca tanpa membuka item, lalu melepaskan bitmap hi-res saat guliran dilanjutkan.
 - **Penampil Layer PSD**: Buka file Adobe Photoshop (`.psd`) dengan pratinjau JPEG tertanam serta panel khusus untuk menyalakan atau mematikan visibilitas tiap layer.
@@ -49,14 +49,14 @@ Untuk pembaca komik dan manga, Phantek Gallery memadukan OCR lokal di perangkat 
 
 ### Privasi & Keamanan
 
-- **Lokal & Privat**: Tanpa analitik dan tanpa pelacakan. Penjelajahan galeri dan OCR berjalan 100% di perangkat; permintaan terjemahan hanya dikirim ke endpoint OpenAI-compatible yang Anda atur sendiri.
+- **Lokal & Privat**: Tanpa analitik dan tanpa pelacakan. Penjelajahan galeri dan OCR berjalan 100% di perangkat; permintaan terjemahan hanya dikirim ke endpoint OpenAI-compatible yang Anda atur sendiri, dan API key yang disimpan dienkripsi melalui **Android Keystore (AES-256-GCM)**.
 - **Kunci Aplikasi Biometrik**: Layar kunci sidik jari, pengenalan wajah, atau PIN perangkat dengan waktu kunci otomatis yang dapat diatur (*Langsung*, *30d*, *1m*, *5m*).
 - **Perlindungan Layar**: Opsi Android `FLAG_SECURE` untuk memblokir tangkapan layar, perekaman layar, dan pratinjau di recent apps.
 - **Tempat Sampah (Recycle Bin)**: Folder `.trash` sementara dengan jadwal pembersihan otomatis (7, 14, 30 hari, atau tidak pernah), seleksi geser, serta pop-up konfirmasi untuk aksi pulihkan (restore) maupun hapus permanen.
 
 ### Personalisasi
 
-- **Tema Visual & Kontrol Header**: *Mode Gelap*, *Mode Terang*, *Sunlight*, *Snowfall*, *Midnight*, dan *Sakura* dengan header tema dinamis yang berhenti otomatis saat tertutup atau di latar belakang, ditambah toggle di Pengaturan untuk mengaktifkan atau menonaktifkan **Animasi Header Phantek**.
+- **Tema Visual & Kontrol Header**: *Mode Gelap*, *Mode Terang*, *Sunlight*, *Snowfall*, *Midnight*, dan *Sakura* dengan header tema dinamis yang berhenti otomatis saat tertutup atau di latar belakang, ditambah toggle di Pengaturan untuk menampilkan atau menyembunyikan **Header Phantek**.
 - **22 Bahasa**: Diurutkan A-Z berdasarkan nama asli bahasa.
 
 ---
