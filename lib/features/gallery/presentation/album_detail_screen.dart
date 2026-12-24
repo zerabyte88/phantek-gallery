@@ -1294,15 +1294,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                               final cover =
                                   subItems.isNotEmpty ? subItems.first : null;
                               if (cover == null) return const SizedBox.shrink();
-                              return AlbumGridItem(
+                              return PinchPreviewAlbumTile(
                                 key: ValueKey(sub),
-                                album: Album(
-                                  name: sub,
-                                  items: subItems,
-                                  coverItem: cover,
-                                ),
-                                gridColumns: targetCols,
-                                onTap: () {},
+                                name: sub,
+                                itemCount: subItems.length,
+                                coverItem: cover,
                               );
                             },
                           ),
@@ -1401,19 +1397,10 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                 mainAxisSpacing: 2,
                               ),
                               itemCount: activeItems.length,
-                              itemBuilder: (_, i) {
-                                final item = activeItems[i];
-                                return MediaGridItem(
-                                  key: ValueKey(item.id),
-                                  item: item,
-                                  gridColumns: targetCols,
-                                  isSelected: _selected.contains(item.id),
-                                  isSelecting: _selecting,
-                                  showBadges: settings.showBadges,
-                                  onTap: () {},
-                                  onLongPress: () {},
-                                );
-                              },
+                              itemBuilder: (_, i) => PinchPreviewTile(
+                                key: ValueKey(activeItems[i].id),
+                                item: activeItems[i],
+                              ),
                             );
                           },
                           child: NotificationListener<ScrollNotification>(

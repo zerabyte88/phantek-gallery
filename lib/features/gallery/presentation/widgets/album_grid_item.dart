@@ -2,9 +2,11 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../../../../core/models/album.dart';
+import '../../../../core/models/media_item.dart';
 import '../../../../core/services/psd_service.dart';
 import '../../../../core/services/thumbnail_service.dart';
 import 'grid_hi_res_scope.dart';
+import 'media_grid_item.dart';
 import 'shimmer_loading_tile.dart';
 
 /// Single cell in the albums grid (3 items per row).
@@ -453,37 +455,42 @@ class _AlbumGridItemState extends State<AlbumGridItem> {
                                   ),
                                 ),
                               ),
-                            IgnorePointer(
-                              child: AnimatedOpacity(
-                                opacity: selected ? 1.0 : 0.0,
-                                duration: const Duration(milliseconds: 180),
-                                curve: Curves.easeOutCubic,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: cs.primary.withValues(alpha: 0.28),
-                                    border: Border.all(
-                                        color: cs.primary, width: 2.5),
-                                    borderRadius: BorderRadius.circular(14),
+                            if (widget.isSelecting)
+                              IgnorePointer(
+                                child: AnimatedOpacity(
+                                  opacity: selected ? 1.0 : 0.0,
+                                  duration: const Duration(milliseconds: 180),
+                                  curve: Curves.easeOutCubic,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: cs.primary.withValues(alpha: 0.28),
+                                      border: Border.all(
+                                          color: cs.primary, width: 2.5),
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
                           ],
                         ),
                       ),
                     ),
-                    Positioned(
-                      top: 8,
-                      left: 8,
-                      child: IgnorePointer(
-                        child: AnimatedOpacity(
-                          opacity: widget.isSelecting ? 1.0 : 0.0,
-                          duration: const Duration(milliseconds: 160),
-                          curve: Curves.easeOutCubic,
-                          child: AnimatedScale(
-                            scale: widget.isSelecting ? 1.0 : 0.65,
+                    if (widget.isSelecting)
+                      Positioned(
+                        top: 8,
+                        left: 8,
+                        child: IgnorePointer(
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween<double>(begin: 0.0, end: 1.0),
                             duration: const Duration(milliseconds: 180),
                             curve: Curves.easeOutCubic,
+                            builder: (_, t, child) => Opacity(
+                              opacity: t,
+                              child: Transform.scale(
+                                scale: 0.65 + 0.35 * t,
+                                child: child,
+                              ),
+                            ),
                             child: AnimatedContainer(
                               key: ValueKey(selected ? 'checked' : 'unchecked'),
                               duration: const Duration(milliseconds: 160),
@@ -515,7 +522,6 @@ class _AlbumGridItemState extends State<AlbumGridItem> {
                           ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -544,6 +550,56 @@ class _AlbumGridItemState extends State<AlbumGridItem> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Ultra-lightweight stateless album card used only in the 2-layer pinch preview.
+class PinchPreviewAlbumTile extends StatelessWidget {
+  const PinchPreviewAlbumTile({
+    super.key,
+    required this.name,
+    required this.itemCount,
+    required this.coverItem,
+  });
+
+  final String name;
+  final int itemCount;
+  final MediaItem coverItem;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: SizedBox.expand(
+            child: PinchPreviewTile(item: coverItem, borderRadius: 14),
+          ),
+        ),
+        const SizedBox(height: 7),
+        Text(
+          name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.1,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          '$itemCount items',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11.5,
+            color: cs.onSurfaceVariant.withValues(alpha: 0.85),
+          ),
+        ),
+      ],
     );
   }
 }

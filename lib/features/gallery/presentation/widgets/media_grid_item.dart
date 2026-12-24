@@ -479,35 +479,40 @@ class _MediaGridItemState extends State<MediaGridItem> {
                         ),
                       ),
                     ),
-                  IgnorePointer(
-                    child: AnimatedOpacity(
-                      opacity: selected ? 1.0 : 0.0,
-                      duration: const Duration(milliseconds: 180),
-                      curve: Curves.easeOutCubic,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: cs.primary.withValues(alpha: 0.28),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: cs.primary, width: 2.5),
+                  if (widget.isSelecting)
+                    IgnorePointer(
+                      child: AnimatedOpacity(
+                        opacity: selected ? 1.0 : 0.0,
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeOutCubic,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: cs.primary.withValues(alpha: 0.28),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: cs.primary, width: 2.5),
+                          ),
                         ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),
-            Positioned(
-              top: 6,
-              left: 6,
-              child: IgnorePointer(
-                child: AnimatedOpacity(
-                  opacity: widget.isSelecting ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOutCubic,
-                  child: AnimatedScale(
-                    scale: widget.isSelecting ? 1.0 : 0.65,
+            if (widget.isSelecting)
+              Positioned(
+                top: 6,
+                left: 6,
+                child: IgnorePointer(
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween<double>(begin: 0.0, end: 1.0),
                     duration: const Duration(milliseconds: 180),
                     curve: Curves.easeOutCubic,
+                    builder: (_, t, child) => Opacity(
+                      opacity: t,
+                      child: Transform.scale(
+                        scale: 0.65 + 0.35 * t,
+                        child: child,
+                      ),
+                    ),
                     child: AnimatedContainer(
                       key: ValueKey(selected ? 'checked' : 'unchecked'),
                       duration: const Duration(milliseconds: 160),
@@ -539,10 +544,55 @@ class _MediaGridItemState extends State<MediaGridItem> {
                   ),
                 ),
               ),
-            ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Ultra-lightweight stateless tile used only in the 2-layer pinch preview.
+class PinchPreviewTile extends StatelessWidget {
+  const PinchPreviewTile({
+    super.key,
+    required this.item,
+    this.borderRadius = 8.0,
+  });
+
+  final MediaItem item;
+  final double borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final mem = ThumbnailService.instance.getMemoryThumbnail(item.id);
+    final Widget content;
+    if (mem != null) {
+      content = Image.memory(
+        mem,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.low,
+      );
+    } else {
+      final cached = ThumbnailService.instance.getCachedFile(item.id);
+      if (cached != null) {
+        content = Image.file(
+          cached,
+          cacheWidth: 256,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.low,
+          errorBuilder: (_, __, ___) =>
+              ColoredBox(color: cs.surfaceContainerHighest),
+        );
+      } else {
+        content = ColoredBox(color: cs.surfaceContainerHighest);
+      }
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: content,
     );
   }
 }

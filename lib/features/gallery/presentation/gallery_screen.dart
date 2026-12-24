@@ -105,6 +105,51 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
   final Map<FilterOption, Map<String, int>> _cachedMediaRowMaps = {};
   final Map<FilterOption, List<int>> _cachedTimelineOrderedIndices = {};
 
+  // Single-entry cache so pinch offset sync and preview share one timeline build.
+  List<MediaItem>? _previewTlItems;
+  TimelineGrouping? _previewTlGrouping;
+  int? _previewTlCols;
+  int? _previewTlDay;
+  String? _previewTlLocale;
+  ({
+    List<_TimelineRow> rows,
+    Map<String, int> rowIndexMap,
+    Map<String, int> mediaRowMap,
+    List<int> orderedItemIndices,
+  })? _previewTlData;
+
+  ({
+    List<_TimelineRow> rows,
+    Map<String, int> rowIndexMap,
+    Map<String, int> mediaRowMap,
+    List<int> orderedItemIndices,
+  }) _getOrBuildPreviewTimelineData(
+    List<MediaItem> items,
+    SettingsModel settings,
+    int targetCols,
+  ) {
+    final now = DateTime.now();
+    final dayKey = now.year * 10000 + now.month * 100 + now.day;
+    final localeCode = Localizations.localeOf(context).toString();
+    if (_previewTlData != null &&
+        identical(_previewTlItems, items) &&
+        _previewTlGrouping == settings.timelineGrouping &&
+        _previewTlCols == targetCols &&
+        _previewTlDay == dayKey &&
+        _previewTlLocale == localeCode) {
+      return _previewTlData!;
+    }
+    final todayDate = DateTime(now.year, now.month, now.day);
+    final built = _buildTimelineData(items, settings, targetCols, todayDate);
+    _previewTlItems = items;
+    _previewTlGrouping = settings.timelineGrouping;
+    _previewTlCols = targetCols;
+    _previewTlDay = dayKey;
+    _previewTlLocale = localeCode;
+    _previewTlData = built;
+    return built;
+  }
+
   static const List<String> _monthNames = [
     'Jan',
     'Feb',
@@ -1842,10 +1887,8 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
         ((width - 6.0 - (toCols - 1) * 3.0) / toCols) / aspectRatio;
     if (fromTileH <= 0.0 || toTileH <= 0.0) return currentOffset;
 
-    final now = DateTime.now();
-    final todayDate = DateTime(now.year, now.month, now.day);
     final fromData = _getOrBuildTimelineData(items, activeTab, settings);
-    final toData = _buildTimelineData(items, settings, toCols, todayDate);
+    final toData = _getOrBuildPreviewTimelineData(items, settings, toCols);
 
     String? anchorId;
     var y = 0.0;
@@ -1895,13 +1938,11 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
         itemCount: albums.length,
         itemBuilder: (_, i) {
           final album = albums[i];
-          return AlbumGridItem(
+          return PinchPreviewAlbumTile(
             key: ValueKey(album.name),
-            album: album,
-            gridColumns: targetCols,
-            isSelected: _selected.contains(album.name),
-            isSelecting: _selecting,
-            onTap: () {},
+            name: album.name,
+            itemCount: album.itemCount,
+            coverItem: album.coverItem,
           );
         },
       );
@@ -1927,19 +1968,15 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
           childAspectRatio: aspectRatio,
         ),
         itemCount: items.length,
-        itemBuilder: (_, i) => _buildMediaGridItem(
-          items,
-          i,
-          activeTab,
-          settings,
-          gridColumnsOverride: targetCols,
+        itemBuilder: (_, i) => PinchPreviewTile(
+          key: ValueKey(items[i].id),
+          item: items[i],
         ),
       );
     }
 
-    final now = DateTime.now();
-    final todayDate = DateTime(now.year, now.month, now.day);
-    final rows = _buildTimelineData(items, settings, targetCols, todayDate).rows;
+    final rows =
+        _getOrBuildPreviewTimelineData(items, settings, targetCols).rows;
     final cs = Theme.of(context).colorScheme;
 
     return ListView.builder(
@@ -1981,12 +2018,9 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
                   child: col < rowIndices.length
                       ? AspectRatio(
                           aspectRatio: aspectRatio,
-                          child: _buildMediaGridItem(
-                            items,
-                            rowIndices[col],
-                            activeTab,
-                            settings,
-                            gridColumnsOverride: targetCols,
+                          child: PinchPreviewTile(
+                            key: ValueKey(items[rowIndices[col]].id),
+                            item: items[rowIndices[col]],
                           ),
                         )
                       : const SizedBox.shrink(),
@@ -2630,7 +2664,7 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
           child: child,
         ),
       ),
-      child: widget.child,
+      child: RepaintBoundary(child: widget.child),
     );
 
     final Widget? previewLayer =
@@ -2645,11 +2679,13 @@ class _PinchZoomGridListenerState extends ConsumerState<PinchZoomGridListener>
                     child: child,
                   ),
                 ),
-                child: _PinchPreviewLayer(
-                  key: ValueKey<int>(_targetCols!),
-                  targetColumns: _targetCols!,
-                  initialScrollOffset: _previewInitialOffset,
-                  builder: widget.previewBuilder!,
+                child: RepaintBoundary(
+                  child: _PinchPreviewLayer(
+                    key: ValueKey<int>(_targetCols!),
+                    targetColumns: _targetCols!,
+                    initialScrollOffset: _previewInitialOffset,
+                    builder: widget.previewBuilder!,
+                  ),
                 ),
               )
             : null;
