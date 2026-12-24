@@ -48,7 +48,6 @@ import 'package:phantek_gallery/features/player/presentation/video_player_screen
 import 'package:phantek_gallery/features/settings/presentation/settings_screen.dart';
 import 'package:phantek_gallery/features/settings/presentation/widgets/developer_about_card.dart';
 import 'package:phantek_gallery/core/services/share_service.dart';
-import 'package:phantek_gallery/core/widgets/animated_flame_title.dart';
 import 'package:phantek_gallery/core/widgets/theme_header_background.dart';
 import 'package:phantek_gallery/core/providers/settings_provider.dart';
 import 'package:phantek_gallery/core/providers/trash_provider.dart';
@@ -1043,12 +1042,13 @@ void main() {
       // Clear search query via Cancel button
       final cancelBtn = find.byKey(const ValueKey('search_cancel_button'));
       expect(cancelBtn, findsOneWidget);
-      await tester.tap(cancelBtn, warnIfMissed: false);
+      await tester.tap(cancelBtn);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
 
-      // Search bar is closed, normal Phantek title restored
-      expect(find.text('Phantek'), findsOneWidget);
+      // Search bar is closed
+      expect(find.byType(TextField), findsNothing);
     });
 
     test('Video portrait aspect ratio and duration calculation', () {
@@ -1643,7 +1643,7 @@ void main() {
     });
 
     testWidgets(
-        'ThemeHeaderBackground and AnimatedFlameTitle adapt to all AppThemeMode options',
+        'ThemeHeaderBackground adapts to all AppThemeMode options',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
       await SettingsService.init();
@@ -1673,7 +1673,6 @@ void main() {
               home: Scaffold(
                 appBar: AppBar(
                   flexibleSpace: const ThemeHeaderBackground(),
-                  title: const AnimatedFlameTitle(title: 'Phantek'),
                 ),
               ),
             ),
@@ -1682,22 +1681,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
 
-        // Verify widgets are mounted
         expect(find.byType(ThemeHeaderBackground), findsOneWidget);
-        expect(find.byType(AnimatedFlameTitle), findsOneWidget);
-        expect(find.text('Phantek'), findsOneWidget);
-
-        // Verify corresponding icon in AnimatedFlameTitle
-        final expectedIcon = switch (mode) {
-          AppThemeMode.amoledMidnight => Icons.nights_stay_rounded,
-          AppThemeMode.amoledPure => Icons.dark_mode_rounded,
-          AppThemeMode.amoledSakura => Icons.local_florist_rounded,
-          AppThemeMode.cleanLight => Icons.light_mode_rounded,
-          AppThemeMode.amoledSnowfall => Icons.ac_unit_rounded,
-          AppThemeMode.light => Icons.wb_sunny_rounded,
-          AppThemeMode.system => Icons.dark_mode_rounded,
-        };
-        expect(find.byIcon(expectedIcon), findsOneWidget);
       }
     });
 
@@ -5714,7 +5698,7 @@ void main() {
     });
 
     testWidgets(
-        'ThemeHeaderBackground and AnimatedFlameTitle pause when covered by non-opaque route or paused lifecycle',
+        'ThemeHeaderBackground pauses when covered by non-opaque route or paused lifecycle',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
       await SettingsService.init();
@@ -5737,7 +5721,6 @@ void main() {
             home: Scaffold(
               appBar: AppBar(
                 flexibleSpace: const ThemeHeaderBackground(),
-                title: const AnimatedFlameTitle(title: 'Phantek'),
               ),
               body: Builder(
                 builder: (context) {
@@ -5751,7 +5734,7 @@ void main() {
       );
 
       await tester.pump();
-      expect(tester.binding.transientCallbackCount, 2);
+      expect(tester.binding.transientCallbackCount, 1);
 
       // Push a non-opaque route (mirrors _mediaViewerRoute).
       Navigator.of(scaffoldContext).push(
@@ -5770,7 +5753,7 @@ void main() {
       Navigator.of(scaffoldContext).pop();
       await tester.pump();
       await tester.pump();
-      expect(tester.binding.transientCallbackCount, 2);
+      expect(tester.binding.transientCallbackCount, 1);
 
       // Background the app, then resume.
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
@@ -5779,7 +5762,7 @@ void main() {
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
-      expect(tester.binding.transientCallbackCount, 2);
+      expect(tester.binding.transientCallbackCount, 1);
     });
 
     testWidgets(
@@ -6421,7 +6404,7 @@ class _MockMediaListNotifier extends MediaListNotifier {
   }
 
   @override
-  Future<void> refresh() async {
+  Future<void> refresh({bool forceNew = false}) async {
     final mockItems = [
       MediaItem(
           id: 'item_1',
@@ -6458,7 +6441,7 @@ class _SpecificMockMediaNotifier extends MediaListNotifier {
   Future<List<MediaItem>> build() async => items;
 
   @override
-  Future<void> refresh() async {
+  Future<void> refresh({bool forceNew = false}) async {
     state = AsyncData(items);
   }
 }
@@ -6476,7 +6459,7 @@ class _MutableMockMediaNotifier extends MediaListNotifier {
   }
 
   @override
-  Future<void> refresh() async {
+  Future<void> refresh({bool forceNew = false}) async {
     state = AsyncData(_items);
   }
 }

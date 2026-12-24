@@ -5,7 +5,7 @@
 
   **Offline Android gallery for photos, videos, PSD files, and manga, with on-device OCR and OpenAI-compatible API dialogue translation.**
 
-  [![Version](https://img.shields.io/badge/Version-v2.21.1-3b82f6.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
+  [![Version](https://img.shields.io/badge/Version-v2.22.0-3b82f6.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-10b981.svg?style=flat-square&logo=android&logoColor=white)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Architecture](https://img.shields.io/badge/Arch-arm64--v8a-8b5cf6.svg?style=flat-square&logo=arm&logoColor=white)](https://github.com/zerabyte88/phantek-gallery/releases)
   [![Engine](https://img.shields.io/badge/Engine-Flutter%20%7C%20OpenAI--Compatible-6366f1.svg?style=flat-square)](https://github.com/zerabyte88/phantek-gallery/releases)
@@ -56,8 +56,8 @@ For comic and manga readers, Phantek Gallery pairs on-device OCR (**Google ML Ki
 
 ### Personalization
 
-- **Visual Themes & Header Control**: *Dark Mode*, *Light Mode*, *Sunlight*, *Snowfall*, *Midnight*, and *Sakura* with dynamic theme headers that pause automatically when covered or backgrounded, plus a toggle in Settings to show or hide the **Phantek Header**.
-- **Customize Theme Color & High Contrast**: Pick any custom accent color from curated presets or a live hue slider (automatically reflected on the Phantek header too), and enable **High Contrast** mode for sharper borders and higher text legibility across dark and light themes.
+- **Visual Themes & App Name**: *Dark Mode*, *Light Mode*, *Sunlight*, *Snowfall*, *Midnight*, and *Sakura* with dynamic theme headers that pause automatically when covered or backgrounded, plus an **App Name** picker (`Phantek Gallery`, `Gallery`, `Albums`) in **Settings > Appearance** to blend in with other apps.
+- **Customize Theme Color & High Contrast**: Pick any custom accent color from curated presets or a live hue slider, and enable **High Contrast** mode for sharper borders and higher text legibility across dark and light themes.
 - **22 Languages**: Sorted A-Z by native language name.
 
 ---

@@ -96,6 +96,25 @@ class MainActivity : FlutterFragmentActivity() {
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
+            "com.phantek.gallery/app_identity"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "setAppName" -> {
+                    val preset = call.argument<String>("preset") ?: "phantekGallery"
+                    val ok = applyLauncherAlias(preset)
+                    result.success(ok)
+                }
+                "setTaskLabel" -> {
+                    val label = call.argument<String>("label") ?: "Phantek Gallery"
+                    applyTaskDescription(label)
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
             "com.phantek.gallery/screen_keeper"
         ).setMethodCallHandler { call, result ->
             when (call.method) {
@@ -183,17 +202,39 @@ class MainActivity : FlutterFragmentActivity() {
                     result.error("WALLPAPER_FAILED", e.message, null)
                 }
             } else if (call.method == "scanFile") {
-                val paths = call.argument<List<String>>("paths") ?: emptyList()
+                val paths = (call.argument<List<String>>("paths") ?: emptyList())
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                if (paths.isEmpty()) {
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
+                val remaining = java.util.concurrent.atomic.AtomicInteger(paths.size)
+                val replied = java.util.concurrent.atomic.AtomicBoolean(false)
+                val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+                val complete = Runnable {
+                    if (replied.compareAndSet(false, true)) {
+                        result.success(null)
+                    }
+                }
                 try {
+                    val timeoutMs = maxOf(4000L, paths.size * 250L).coerceAtMost(15000L)
+                    mainHandler.postDelayed(complete, timeoutMs)
                     android.media.MediaScannerConnection.scanFile(
                         applicationContext,
                         paths.toTypedArray(),
-                        null,
                         null
-                    )
-                    result.success(null)
+                    ) { _, _ ->
+                        if (remaining.decrementAndGet() <= 0) {
+                            mainHandler.removeCallbacks(complete)
+                            mainHandler.post(complete)
+                        }
+                    }
                 } catch (e: Exception) {
-                    result.error("SCAN_FAILED", e.message, null)
+                    mainHandler.removeCallbacks(complete)
+                    if (replied.compareAndSet(false, true)) {
+                        result.error("SCAN_FAILED", e.message, null)
+                    }
                 }
             } else {
                 result.notImplemented()
@@ -486,10 +527,15 @@ class MainActivity : FlutterFragmentActivity() {
                 val rawSize = if (idxSize >= 0) c.getLong(idxSize) else 0L
                 val size = if (rawSize > 0L) rawSize else file.length()
 
-                val durationMs = if (isVideo && idxDuration >= 0) {
+                val rawDurationMs = if (isVideo && idxDuration >= 0) {
                     c.getLong(idxDuration).coerceAtLeast(0L)
                 } else {
                     0L
+                }
+                val durationMs = if (isVideo && rawDurationMs == 0L && size > 0L) {
+                    extractVideoDurationFallback(path)
+                } else {
+                    rawDurationMs
                 }
 
                 val rawW = if (idxWidth >= 0) c.getInt(idxWidth) else 0
@@ -514,6 +560,22 @@ class MainActivity : FlutterFragmentActivity() {
                 results.add(item)
             }
             return results
+        }
+    }
+
+    private fun extractVideoDurationFallback(path: String): Long {
+        val retriever = android.media.MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(path)
+            retriever.extractMetadata(
+                android.media.MediaMetadataRetriever.METADATA_KEY_DURATION
+            )?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+        } catch (_: Throwable) {
+            0L
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Throwable) {}
         }
     }
 
@@ -1860,5 +1922,69 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun deleteSecureValue(key: String) {
         securePrefs().edit().remove(key).apply()
+    }
+
+    private fun applyLauncherAlias(preset: String): Boolean {
+        val pkgPrefix = "com.phantek.virgo.spica"
+        val aliases = mapOf(
+            "phantekGallery" to "$pkgPrefix.LauncherDefault",
+            "gallery" to "$pkgPrefix.LauncherGallery",
+            "albums" to "$pkgPrefix.LauncherAlbums"
+        )
+        val labels = mapOf(
+            "phantekGallery" to "Phantek Gallery",
+            "gallery" to "Gallery",
+            "albums" to "Albums"
+        )
+        val targetClass = aliases[preset] ?: return false
+        val pm = packageManager
+
+        return try {
+            // Enable target alias first so a launcher entry always stays active.
+            val targetComp = android.content.ComponentName(applicationContext, targetClass)
+            if (pm.getComponentEnabledSetting(targetComp) !=
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            ) {
+                pm.setComponentEnabledSetting(
+                    targetComp,
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    android.content.pm.PackageManager.DONT_KILL_APP
+                )
+            }
+
+            for ((key, className) in aliases) {
+                if (key == preset) continue
+                val comp = android.content.ComponentName(applicationContext, className)
+                if (pm.getComponentEnabledSetting(comp) !=
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                ) {
+                    pm.setComponentEnabledSetting(
+                        comp,
+                        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        android.content.pm.PackageManager.DONT_KILL_APP
+                    )
+                }
+            }
+
+            applyTaskDescription(labels[preset] ?: "Phantek Gallery")
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun applyTaskDescription(label: String) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                setTaskDescription(
+                    android.app.ActivityManager.TaskDescription.Builder()
+                        .setLabel(label)
+                        .build()
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                setTaskDescription(android.app.ActivityManager.TaskDescription(label))
+            }
+        } catch (_: Throwable) {}
     }
 }

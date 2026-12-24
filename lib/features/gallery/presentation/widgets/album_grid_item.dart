@@ -405,6 +405,7 @@ class _AlbumGridItemState extends State<AlbumGridItem> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final selected = widget.isSelecting && widget.isSelected;
 
     return RepaintBoundary(
       child: InkWell(
@@ -416,75 +417,109 @@ class _AlbumGridItemState extends State<AlbumGridItem> {
           children: [
             Expanded(
               child: RepaintBoundary(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  _buildCover(cs),
-                  if (widget.album.name == 'Favorites')
-                    Positioned(
-                      top: 8,
-                      right: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 3.5),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.6),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.18),
-                            width: 0.8,
-                          ),
-                        ),
-                        child: const Icon(
-                          Icons.favorite_rounded,
-                          size: 13,
-                          color: Color(0xFFFF5277),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    AnimatedScale(
+                      scale: selected ? 0.93 : 1.0,
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOutCubic,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            _buildCover(cs),
+                            if (widget.album.name == 'Favorites')
+                              Positioned(
+                                top: 8,
+                                right: 8,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 6, vertical: 3.5),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.6),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.18),
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.favorite_rounded,
+                                    size: 13,
+                                    color: Color(0xFFFF5277),
+                                  ),
+                                ),
+                              ),
+                            IgnorePointer(
+                              child: AnimatedOpacity(
+                                opacity: selected ? 1.0 : 0.0,
+                                duration: const Duration(milliseconds: 180),
+                                curve: Curves.easeOutCubic,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: cs.primary.withValues(alpha: 0.28),
+                                    border: Border.all(
+                                        color: cs.primary, width: 2.5),
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                  if (widget.isSelecting)
-                    Positioned.fill(
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 120),
-                        decoration: BoxDecoration(
-                          color: widget.isSelected
-                              ? cs.primary.withValues(alpha: 0.35)
-                              : Colors.transparent,
-                          border: widget.isSelected
-                              ? Border.all(color: cs.primary, width: 3)
-                              : null,
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                    ),
-                  if (widget.isSelecting)
                     Positioned(
                       top: 8,
                       left: 8,
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 120),
-                        child: widget.isSelected
-                            ? CircleAvatar(
-                                key: const ValueKey('checked'),
-                                radius: 11,
-                                backgroundColor: cs.primary,
-                                child: const Icon(Icons.check,
-                                    size: 14, color: Colors.white),
-                              )
-                            : CircleAvatar(
-                                key: const ValueKey('unchecked'),
-                                radius: 11,
-                                backgroundColor: Colors.black38,
+                      child: IgnorePointer(
+                        child: AnimatedOpacity(
+                          opacity: widget.isSelecting ? 1.0 : 0.0,
+                          duration: const Duration(milliseconds: 160),
+                          curve: Curves.easeOutCubic,
+                          child: AnimatedScale(
+                            scale: widget.isSelecting ? 1.0 : 0.65,
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOutCubic,
+                            child: AnimatedContainer(
+                              key: ValueKey(selected ? 'checked' : 'unchecked'),
+                              duration: const Duration(milliseconds: 160),
+                              curve: Curves.easeOutCubic,
+                              width: 22,
+                              height: 22,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: selected ? cs.primary : Colors.black38,
+                                border: Border.all(
+                                  color: selected
+                                      ? cs.primary
+                                      : Colors.white.withValues(alpha: 0.78),
+                                  width: 1.6,
+                                ),
                               ),
+                              alignment: Alignment.center,
+                              child: AnimatedScale(
+                                scale: selected ? 1.0 : 0.0,
+                                duration: const Duration(milliseconds: 160),
+                                curve: Curves.easeOutBack,
+                                child: const Icon(
+                                  Icons.check_rounded,
+                                  size: 14,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-          ),
           const SizedBox(height: 7),
           Text(
             widget.album.name,

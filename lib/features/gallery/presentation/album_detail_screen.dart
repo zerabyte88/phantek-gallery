@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:photo_manager/photo_manager.dart' hide FilterOption;
 import '../../../app/router.dart';
@@ -16,6 +17,7 @@ import '../../../core/providers/media_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/providers/trash_provider.dart';
 import '../../../core/services/permission_service.dart';
+import '../../../core/services/share_service.dart';
 import '../../../core/utils/media_utils.dart';
 import '../../../core/widgets/bouncy_tap.dart';
 import '../../../core/widgets/styled_popup_menu.dart';
@@ -26,13 +28,14 @@ import 'widgets/filter_sort_bar.dart';
 import 'widgets/grid_hi_res_scope.dart';
 import 'widgets/media_grid_item.dart';
 import 'widgets/delete_confirmation_sheet.dart';
+import 'widgets/move_copy_album_sheet.dart';
+import 'widgets/selection_action_bar.dart';
 import '../../../core/widgets/feedback_pill.dart';
 import '../../../core/services/psd_service.dart';
 import '../../../core/widgets/theme_header_background.dart';
 import 'gallery_screen.dart'
     show PinchZoomGridListener, estimateGridPinchScrollOffset;
 
-/// Screen displaying photos and videos belonging to a specific album.
 class AlbumDetailScreen extends ConsumerStatefulWidget {
   const AlbumDetailScreen({
     super.key,
@@ -306,6 +309,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
   }
 
   void _startSelect(String id) {
+    HapticFeedback.mediumImpact();
     setState(() {
       _selecting = true;
       _selected.add(id);
@@ -487,10 +491,10 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
     }
 
     final toDeleteIds = toDelete.map((e) => e.id).toSet();
-    // 1. Instantly remove from state so the album detail updates immediately
     ref.read(mediaListProvider.notifier).removeItems(toDeleteIds);
     _clearSelection();
 
+    final trashedIds = <String>[];
     var successCount = 0;
     for (final item in toDelete) {
       try {
@@ -498,6 +502,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
           await ref
               .read(trashProvider.notifier)
               .moveToTrash(id: item.id, path: item.path, isVideo: item.isVideo);
+          trashedIds.add(item.id);
         } else {
           final f = File(item.path);
           if (await f.exists()) await f.delete();
@@ -512,7 +517,17 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
     }
     if (mounted) {
       ref.read(mediaListProvider.notifier).refresh();
-      if (successCount < toDelete.length) {
+      if (settings.enableTrash && trashedIds.isNotEmpty) {
+        final msg = trashedIds.length == 1
+            ? context.tr.itemMovedToTrash(toDelete.first.name)
+            : context.tr.itemsMovedToTrashCount(trashedIds.length);
+        showTrashUndoSnackBar(
+          context: context,
+          ref: ref,
+          trashedIds: trashedIds,
+          message: msg,
+        );
+      } else if (successCount < toDelete.length) {
         showFeedbackPill(
           context,
           message: 'Processed $successCount of ${toDelete.length} items.',
@@ -521,18 +536,43 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
       } else {
         showFeedbackPill(
           context,
-          message: settings.enableTrash
-              ? (successCount == 1
-                  ? context.tr.itemMovedToTrash(toDelete.first.name)
-                  : context.tr.itemsMovedToTrashCount(successCount))
-              : (successCount == 1
-                  ? context.tr.itemDeleted(toDelete.first.name)
-                  : context.tr.itemsDeletedCount(successCount)),
-          icon: settings.enableTrash
-              ? Icons.delete_outline_rounded
-              : Icons.delete_forever_rounded,
+          message: successCount == 1
+              ? context.tr.itemDeleted(toDelete.first.name)
+              : context.tr.itemsDeletedCount(successCount),
+          icon: Icons.delete_forever_rounded,
         );
       }
+    }
+  }
+
+  void _toggleFavoriteSelected(List<MediaItem> allItems) {
+    final ids = allItems
+        .where((e) => _selected.contains(e.id))
+        .map((e) => e.id)
+        .toList();
+    if (ids.isEmpty) return;
+    final currentFavs = ref.read(settingsNotifierProvider).favoriteIds;
+    final allFav = ids.every((id) => currentFavs.contains(id));
+    final updated = List<String>.from(currentFavs);
+    if (allFav) {
+      updated.removeWhere((id) => ids.contains(id));
+    } else {
+      for (final id in ids) {
+        if (!updated.contains(id)) updated.add(id);
+      }
+    }
+    ref
+        .read(settingsNotifierProvider.notifier)
+        .update((s) => s.copyWith(favoriteIds: updated));
+    _clearSelection();
+  }
+
+  Future<void> _moveCopySelected(List<MediaItem> allItems) async {
+    final chosen = allItems.where((e) => _selected.contains(e.id)).toList();
+    if (chosen.isEmpty) return;
+    final outcome = await showMoveCopyFlow(context, ref, chosen);
+    if (outcome != null && mounted) {
+      _clearSelection();
     }
   }
 
@@ -568,7 +608,6 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
     final subfolderNames = _memoizedSubfolderNames;
     final hasSubfolders = _memoizedHasSubfolders;
 
-    // 1. Filter & sort for active tab (app bar count, actions, active-media listener)
     final activeSort = _sort ?? settings.defaultSort;
     final sortedItems = _memoizedByTab[_filter]!;
     final isShowingSubfolderGrid =
@@ -820,36 +859,53 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
               ),
             ],
           ),
-          leading: AnimatedBuilder(
-            animation: _searchAnimController,
-            builder: (context, child) {
-              final normalOpacity =
-                  (1.0 - _searchAnimController.value * 1.5).clamp(0.0, 1.0);
-              return Opacity(
-                opacity: normalOpacity,
-                child: IgnorePointer(
-                  ignoring: _searchAnimController.value > 0.0 || _isSearching,
-                  child: child,
+          centerTitle: _selecting,
+          leading: _selecting
+              ? SelectionSelectAllButton(
+                  selectedCount: _selected.length,
+                  totalCount: sortedItems.length,
+                  onPressed: () {
+                    setState(() {
+                      if (_selected.length == sortedItems.length) {
+                        _selected.clear();
+                      } else {
+                        _selected.addAll(sortedItems.map((e) => e.id));
+                      }
+                    });
+                  },
+                )
+              : AnimatedBuilder(
+                  animation: _searchAnimController,
+                  builder: (context, child) {
+                    final normalOpacity =
+                        (1.0 - _searchAnimController.value * 1.5)
+                            .clamp(0.0, 1.0);
+                    return Opacity(
+                      opacity: normalOpacity,
+                      child: IgnorePointer(
+                        ignoring:
+                            _searchAnimController.value > 0.0 || _isSearching,
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: BouncyTap(
+                    scaleDown: 0.88,
+                    child: IconButton(
+                      icon: const Icon(Icons.arrow_back),
+                      onPressed: () {
+                        if (_isSearching) {
+                          _closeSearch();
+                        } else if (_selectedSubfolder != null &&
+                            !_flattenSubfolders) {
+                          setState(() => _selectedSubfolder = null);
+                        } else {
+                          Navigator.of(context).pop();
+                        }
+                      },
+                    ),
+                  ),
                 ),
-              );
-            },
-            child: BouncyTap(
-              scaleDown: 0.88,
-              child: IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: () {
-                  if (_isSearching) {
-                    _closeSearch();
-                  } else if (_selectedSubfolder != null &&
-                      !_flattenSubfolders) {
-                    setState(() => _selectedSubfolder = null);
-                  } else {
-                    Navigator.of(context).pop();
-                  }
-                },
-              ),
-            ),
-          ),
           title: AnimatedBuilder(
             animation: _searchAnimController,
             builder: (context, child) {
@@ -881,7 +937,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                 if (_selecting) {
                   return Text(
                     '${_selected.length} ${context.tr.selected}',
-                    style: TextStyle(shadows: textShadows),
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      shadows: textShadows,
+                    ),
                   );
                 }
 
@@ -1052,35 +1112,15 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                         ],
                       ),
                     ),
-                  if (_selecting) ...[
+                  if (_selecting)
                     BouncyTap(
                       scaleDown: 0.88,
                       child: IconButton(
-                        icon: const Icon(Icons.select_all),
-                        tooltip: context.tr.selectAll,
-                        onPressed: () {
-                          setState(() {
-                            _selected.addAll(sortedItems.map((e) => e.id));
-                          });
-                        },
-                      ),
-                    ),
-                    BouncyTap(
-                      scaleDown: 0.88,
-                      child: IconButton(
-                        icon: const Icon(Icons.delete_outline),
-                        tooltip: context.tr.deleteSelected,
-                        onPressed: () => _deleteSelected(sortedItems),
-                      ),
-                    ),
-                    BouncyTap(
-                      scaleDown: 0.88,
-                      child: IconButton(
-                        icon: const Icon(Icons.close),
+                        key: const ValueKey('selection_close_button'),
+                        icon: const Icon(Icons.close_rounded),
                         onPressed: _clearSelection,
                       ),
                     ),
-                  ],
                 ],
               ),
             ),
@@ -1270,11 +1310,15 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                             enabled: !_isPinchBusy,
                             child: FastScrollHandle(
                               controller: _subfolderScrollController,
-                              child: GridView.builder(
-                                controller: _subfolderScrollController,
-                                physics: _isPinching
-                                    ? const NeverScrollableScrollPhysics()
-                                    : null,
+                              child: RefreshIndicator(
+                                onRefresh: () => ref
+                                    .read(mediaListProvider.notifier)
+                                    .refresh(),
+                                child: GridView.builder(
+                                  controller: _subfolderScrollController,
+                                  physics: _isPinching
+                                      ? const NeverScrollableScrollPhysics()
+                                      : const AlwaysScrollableScrollPhysics(),
                                 cacheExtent: 350.0,
                                 addAutomaticKeepAlives: false,
                                 padding: const EdgeInsets.symmetric(
@@ -1314,6 +1358,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                     },
                                   );
                                 },
+                              ),
                               ),
                             ),
                           ),
@@ -1401,58 +1446,91 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                     child: GridHiResScope(
                                       enabled: _filter == tab && !_isPinchBusy,
                                       child: pageItems.isEmpty
-                                          ? Center(
-                                              child: Column(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Icon(
-                                                    _searchQuery.isNotEmpty
-                                                        ? Icons
-                                                            .search_off_outlined
-                                                        : Icons
-                                                            .photo_library_outlined,
-                                                    size: 56,
-                                                    color: cs.onSurfaceVariant
-                                                        .withValues(
-                                                            alpha: 0.45),
-                                                  ),
-                                                  const SizedBox(height: 12),
-                                                  Padding(
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                        horizontal: 24),
-                                                    child: Text(
-                                                      _searchQuery.isNotEmpty
-                                                          ? context.tr
-                                                              .noMediaMatching(
-                                                                  _searchQuery)
-                                                          : 'No ${tab.label.toLowerCase()} in this album',
-                                                      textAlign:
-                                                          TextAlign.center,
-                                                      style: TextStyle(
-                                                        fontSize: 15,
-                                                        color:
-                                                            cs.onSurfaceVariant,
+                                          ? RefreshIndicator(
+                                              onRefresh: () => ref
+                                                  .read(mediaListProvider
+                                                      .notifier)
+                                                  .refresh(),
+                                              child: LayoutBuilder(
+                                                builder: (context,
+                                                        constraints) =>
+                                                    SingleChildScrollView(
+                                                  physics:
+                                                      const AlwaysScrollableScrollPhysics(),
+                                                  child: ConstrainedBox(
+                                                    constraints: BoxConstraints(
+                                                      minHeight:
+                                                          constraints.maxHeight,
+                                                    ),
+                                                    child: Center(
+                                                      child: Column(
+                                                        mainAxisSize:
+                                                            MainAxisSize.min,
+                                                        children: [
+                                                          Icon(
+                                                            _searchQuery
+                                                                    .isNotEmpty
+                                                                ? Icons
+                                                                    .search_off_outlined
+                                                                : Icons
+                                                                    .photo_library_outlined,
+                                                            size: 56,
+                                                            color: cs
+                                                                .onSurfaceVariant
+                                                                .withValues(
+                                                                    alpha:
+                                                                        0.45),
+                                                          ),
+                                                          const SizedBox(
+                                                              height: 12),
+                                                          Padding(
+                                                            padding:
+                                                                const EdgeInsets
+                                                                    .symmetric(
+                                                                    horizontal:
+                                                                        24),
+                                                            child: Text(
+                                                              _searchQuery
+                                                                      .isNotEmpty
+                                                                  ? context.tr
+                                                                      .noMediaMatching(
+                                                                          _searchQuery)
+                                                                  : 'No ${tab.label.toLowerCase()} in this album',
+                                                              textAlign:
+                                                                  TextAlign
+                                                                      .center,
+                                                              style: TextStyle(
+                                                                fontSize: 15,
+                                                                color: cs
+                                                                    .onSurfaceVariant,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                          if (_searchQuery
+                                                              .isNotEmpty) ...[
+                                                            const SizedBox(
+                                                                height: 16),
+                                                            OutlinedButton.icon(
+                                                              key: const ValueKey(
+                                                                  'album_clear_search_button'),
+                                                              onPressed:
+                                                                  _closeSearch,
+                                                              icon: const Icon(
+                                                                Icons
+                                                                    .close_rounded,
+                                                                size: 16,
+                                                              ),
+                                                              label: Text(
+                                                                context.tr
+                                                                    .clearSearch,
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ],
                                                       ),
                                                     ),
                                                   ),
-                                                  if (_searchQuery
-                                                      .isNotEmpty) ...[
-                                                    const SizedBox(height: 16),
-                                                    OutlinedButton.icon(
-                                                      key: const ValueKey(
-                                                          'album_clear_search_button'),
-                                                      onPressed: _closeSearch,
-                                                      icon: const Icon(
-                                                        Icons.close_rounded,
-                                                        size: 16,
-                                                      ),
-                                                      label: Text(
-                                                        context.tr.clearSearch,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ],
+                                                ),
                                               ),
                                             )
                                           : FastScrollHandle(
@@ -1464,7 +1542,12 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                                 fraction,
                                                 activeSort,
                                               ),
-                                              child: DragSelectGrid(
+                                              child: RefreshIndicator(
+                                                onRefresh: () => ref
+                                                    .read(mediaListProvider
+                                                        .notifier)
+                                                    .refresh(),
+                                                child: DragSelectGrid(
                                                 isSelecting: _selecting,
                                                 itemCount: pageItems.length,
                                                 crossAxisCount:
@@ -1497,7 +1580,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                                       _scrollControllers[tab],
                                                   physics: _isPinching
                                                       ? const NeverScrollableScrollPhysics()
-                                                      : null,
+                                                      : const AlwaysScrollableScrollPhysics(),
                                                   cacheExtent: 350.0,
                                                   addAutomaticKeepAlives: false,
                                                   padding:
@@ -1553,6 +1636,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                                 ),
                                               ),
                                             ),
+                                            ),
                                     ),
                                   ),
                                 );
@@ -1563,12 +1647,29 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
             ),
           ],
         ),
+        bottomNavigationBar: SelectionActionBar(
+          visible: _selecting,
+          enabled: _selected.isNotEmpty,
+          isAllFavorited: _selected.isNotEmpty &&
+              _selected.every((id) => settings.favoriteIds.contains(id)),
+          onShare: () {
+            final paths = sortedItems
+                .where((e) => _selected.contains(e.id))
+                .map((e) => e.path)
+                .toList();
+            if (paths.isNotEmpty) {
+              ShareService.shareFiles(paths);
+            }
+          },
+          onFavorite: () => _toggleFavoriteSelected(sortedItems),
+          onMoveCopy: () => _moveCopySelected(sortedItems),
+          onDelete: () => _deleteSelected(sortedItems),
+        ),
       ),
     );
   }
 }
 
-/// Keeps AlbumDetailScreen PageView tab pages alive in memory.
 class _KeepAliveAlbumPage extends StatefulWidget {
   const _KeepAliveAlbumPage({required this.child});
   final Widget child;

@@ -14,6 +14,7 @@ import '../../../core/enums/startup_screen.dart';
 import '../../../core/enums/video_double_tap_action.dart';
 import '../../../core/providers/media_provider.dart';
 import '../../../core/providers/settings_provider.dart';
+import '../../../core/services/app_identity_service.dart';
 import '../../../core/services/app_lock_service.dart';
 import '../../../core/services/folder_picker_service.dart';
 import '../../../core/services/permission_service.dart';
@@ -268,13 +269,62 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   onChanged: (v) => patch((s) => s.copyWith(highContrast: v)),
                 ),
                 const _CardDivider(),
-                _ModernSwitchTile(
-                  icon: Icons.auto_awesome_outlined,
-                  title: context.tr.headerAnimation,
-                  subtitle: context.tr.headerAnimationSubtitle,
-                  value: settings.animateHeaderTitle,
-                  onChanged: (v) =>
-                      patch((s) => s.copyWith(animateHeaderTitle: v)),
+                _ModernTile(
+                  key: const ValueKey('app_launcher_name_tile'),
+                  icon: Icons.badge_outlined,
+                  title: context.tr.appLauncherName,
+                  subtitle: settings.appLauncherName.label,
+                  onTap: () async {
+                    final chosen = await _showAppLauncherNameDialog(
+                      context,
+                      currentValue: settings.appLauncherName,
+                    );
+                    if (chosen == null ||
+                        chosen == settings.appLauncherName ||
+                        !context.mounted) {
+                      return;
+                    }
+                    final cs = Theme.of(context).colorScheme;
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        title: Text(context.tr.appLauncherNameConfirmTitle),
+                        content: Text(
+                          context.tr.appLauncherNameConfirmBody(chosen.label),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(false),
+                            child: Text(context.tr.cancel),
+                          ),
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: cs.primary,
+                              foregroundColor: cs.onPrimary,
+                            ),
+                            onPressed: () => Navigator.of(ctx).pop(true),
+                            child: Text(context.tr.save),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirmed != true || !context.mounted) return;
+                    patch((s) => s.copyWith(appLauncherName: chosen));
+                    await AppIdentityService.setAppName(chosen);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            context.tr.appLauncherNameApplied(chosen.label),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      );
+                    }
+                  },
                 ),
                 const _CardDivider(),
                 _ModernTile(
@@ -1034,6 +1084,7 @@ class _SettingsCard extends StatelessWidget {
 
 class _ModernTile extends StatelessWidget {
   const _ModernTile({
+    super.key,
     required this.icon,
     this.leadingIcon,
     this.iconColor,
@@ -2931,6 +2982,188 @@ class _GridPreviewPainter extends CustomPainter {
       oldDelegate.color != color ||
       oldDelegate.labelColor != labelColor ||
       oldDelegate.compact != compact;
+}
+
+Future<AppLauncherName?> _showAppLauncherNameDialog(
+  BuildContext context, {
+  required AppLauncherName currentValue,
+}) {
+  return showDialog<AppLauncherName>(
+    context: context,
+    builder: (ctx) {
+      var selected = currentValue;
+      return StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final theme = Theme.of(ctx);
+          final cs = theme.colorScheme;
+          final isDark = theme.brightness == Brightness.dark;
+          final surfaceBg = isDark ? const Color(0xFF0A0A0C) : cs.surface;
+          final secondaryPillBg = isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : cs.surfaceContainerHighest;
+          final primaryPillBg = cs.primary;
+          final primaryPillFg = cs.onPrimary;
+
+          return Dialog(
+            backgroundColor: surfaceBg,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+              side: BorderSide(
+                color: cs.outlineVariant.withValues(alpha: isDark ? 0.18 : 0.3),
+                width: 0.8,
+              ),
+            ),
+            insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 22, 18, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    ctx.tr.appLauncherNameSettings,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  for (final option in AppLauncherName.values)
+                    InkWell(
+                      key: ValueKey('app_name_option_${option.name}'),
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => setModalState(() => selected = option),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 14,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                option.label,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: selected == option
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                  color: cs.onSurface,
+                                ),
+                              ),
+                            ),
+                            if (selected == option)
+                              Icon(
+                                Icons.check_rounded,
+                                key: ValueKey('app_name_check_${option.name}'),
+                                size: 20,
+                                color: cs.onSurface,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton(
+                          key: const ValueKey('app_name_reset_button'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: secondaryPillBg,
+                            foregroundColor: cs.onSurface,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                          ),
+                          onPressed: () => Navigator.of(ctx)
+                              .pop(AppLauncherName.phantekGallery),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              ctx.tr.reset,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton(
+                          key: const ValueKey('app_name_cancel_button'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: secondaryPillBg,
+                            foregroundColor: cs.onSurface,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                          ),
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              ctx.tr.cancel,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton(
+                          key: const ValueKey('app_name_ok_button'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: primaryPillBg,
+                            foregroundColor: primaryPillFg,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                          ),
+                          onPressed: () => Navigator.of(ctx).pop(selected),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              ctx.tr.ok,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
 }
 
 class _OptionItem<T> {

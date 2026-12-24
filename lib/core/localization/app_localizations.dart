@@ -62,8 +62,6 @@ class AppLocalizations {
   String get customizeThemeColorSubtitle => _t('customizeThemeColorSubtitle');
   String get themeColorDefault => _t('themeColorDefault');
   String get customColorHue => _t('customColorHue');
-  String get headerAnimation => _t('headerAnimation');
-  String get headerAnimationSubtitle => _t('headerAnimationSubtitle');
   String get language => _t('language');
   String get chooseLanguage => _t('chooseLanguage');
   String get gridColumns => _t('gridColumns');
@@ -89,7 +87,23 @@ class AppLocalizations {
   String get allFilesAccess => _t('allFilesAccess');
   String get allFilesAccessSubtitle => _t('allFilesAccessSubtitle');
   String get cancel => _t('cancel');
+  String get ok => _t('ok');
+  String get reset => _t('reset');
   String get save => _t('save');
+  String get undo => _t('undo');
+  String get restoredFromTrash => _t('restoredFromTrash');
+  String get moveOrCopy => _t('moveOrCopy');
+  String get newAlbum => _t('newAlbum');
+  String get selectMethodToAdd => _t('selectMethodToAdd');
+  String get copy => _t('copy');
+  String get move => _t('move');
+  String get invalidAlbumName => _t('invalidAlbumName');
+  String movedToAlbumCount(int count, String album) => _t('movedToAlbumCount')
+      .replaceAll('{count}', '$count')
+      .replaceAll('{album}', album);
+  String copiedToAlbumCount(int count, String album) => _t('copiedToAlbumCount')
+      .replaceAll('{count}', '$count')
+      .replaceAll('{album}', album);
   String get add => _t('add');
   String get delete => _t('delete');
   String get share => _t('share');
@@ -182,8 +196,6 @@ class AppLocalizations {
   String get select => _t('select');
   String get selectAll => _t('selectAll');
   String get deselectAll => _t('deselectAll');
-  String get deleteSelected => _t('deleteSelected');
-  String get deleteSelectedAlbums => _t('deleteSelectedAlbums');
   String get searchTooltip => _t('searchTooltip');
   String get moreOptions => _t('moreOptions');
   String get noPhotosFound => _t('noPhotosFound');
@@ -253,6 +265,13 @@ class AppLocalizations {
   String get privacyAndSecurity => _t('privacyAndSecurity');
   String get secureScreen => _t('secureScreen');
   String get secureScreenDesc => _t('secureScreenDesc');
+  String get appLauncherName => _t('appLauncherName');
+  String get appLauncherNameSettings => _t('appLauncherNameSettings');
+  String get appLauncherNameConfirmTitle => _t('appLauncherNameConfirmTitle');
+  String appLauncherNameConfirmBody(String name) =>
+      _t('appLauncherNameConfirmBody').replaceAll('{name}', name);
+  String appLauncherNameApplied(String name) =>
+      _t('appLauncherNameApplied').replaceAll('{name}', name);
   String get appLock => _t('appLock');
   String get appLockDesc => _t('appLockDesc');
   String get appLockTitle => _t('appLockTitle');

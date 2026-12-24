@@ -36,7 +36,7 @@ class _TrackingMediaListNotifier extends MediaListNotifier {
   }
 
   @override
-  Future<void> refresh() async {
+  Future<void> refresh({bool forceNew = false}) async {
     refreshCalls++;
   }
 }
@@ -296,7 +296,7 @@ void main() {
         // Long-press an album and use Select All (uses memoized albums)
         await tester.longPress(find.byType(AlbumGridItem).first);
         await _pumpFrames(tester);
-        await tester.tap(find.byIcon(Icons.select_all));
+        await tester.tap(find.byKey(const ValueKey('selection_select_all_button')));
         await _pumpFrames(tester);
         expect(find.text('3 selected'), findsOneWidget);
       },

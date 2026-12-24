@@ -26,6 +26,9 @@ import '../../../core/widgets/styled_popup_menu.dart';
 import 'widgets/media_info_sheet.dart';
 import 'widgets/rename_dialog.dart';
 import '../../gallery/presentation/widgets/delete_confirmation_sheet.dart';
+import '../../gallery/presentation/widgets/move_copy_album_sheet.dart';
+import '../../gallery/presentation/widgets/selection_action_bar.dart';
+import '../../../core/services/media_file_ops_service.dart';
 import '../../../core/widgets/feedback_pill.dart';
 import 'image_viewer_screen.dart' show screenDisplayImage;
 import '../../../core/services/psd_service.dart';
@@ -2292,6 +2295,34 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     }
   }
 
+  Future<void> _moveCopyCurrentItem() async {
+    final item = _videos[_current];
+    _controller?.pause();
+    final outcome = await showMoveCopyFlow(context, ref, [item]);
+    if (outcome != null &&
+        outcome.mode == MediaTransferMode.move &&
+        outcome.result.newPaths.isNotEmpty &&
+        mounted) {
+      final newPath = outcome.result.newPaths.first;
+      setState(() {
+        _videos[_current] = MediaItem(
+          id: item.id,
+          path: newPath,
+          name: newPath.split(RegExp(r'[/\\]')).last,
+          date: item.date,
+          dateAdded: item.dateAdded,
+          size: item.size,
+          isVideo: item.isVideo,
+          duration: item.duration,
+          width: item.width,
+          height: item.height,
+          mimeType: item.mimeType,
+          album: outcome.albumName,
+        );
+      });
+    }
+  }
+
   Future<void> _restoreItem() async {
     final item = _videos[_current];
     final ok = await showDeleteConfirmationSheet(
@@ -2425,14 +2456,20 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     }
 
     if (!mounted) return;
-    showFeedbackPill(
-      context,
-      message: isTrash
-          ? context.tr.itemMovedToTrash(item.name)
-          : context.tr.itemDeleted(item.name),
-      icon:
-          isTrash ? Icons.delete_outline_rounded : Icons.delete_forever_rounded,
-    );
+    if (isTrash) {
+      showTrashUndoSnackBar(
+        context: context,
+        ref: ref,
+        trashedIds: [item.id],
+        message: context.tr.itemMovedToTrash(item.name),
+      );
+    } else {
+      showFeedbackPill(
+        context,
+        message: context.tr.itemDeleted(item.name),
+        icon: Icons.delete_forever_rounded,
+      );
+    }
     if (_videos.length <= 1) {
       Navigator.of(context).pop();
     } else {
@@ -3116,6 +3153,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                               },
                               onDelete: _deleteItem,
                               onRename: _renameCurrentItem,
+                              onMoveCopy: _moveCopyCurrentItem,
                               onToggleOrientation: _toggleOrientation,
                               onScrubbingChanged: (scrubbing) {
                                 if (_isScrubbing != scrubbing) {
@@ -3749,6 +3787,7 @@ class _BottomBar extends StatefulWidget {
     this.isTrash = false,
     this.onRestore,
     this.onRename,
+    this.onMoveCopy,
     this.onScrubbingChanged,
     this.isSlideshowPlaying = false,
     this.onStartSlideshow,
@@ -3775,6 +3814,7 @@ class _BottomBar extends StatefulWidget {
   final bool isTrash;
   final VoidCallback? onRestore;
   final VoidCallback? onRename;
+  final VoidCallback? onMoveCopy;
   final ValueChanged<bool>? onScrubbingChanged;
   final bool isSlideshowPlaying;
   final VoidCallback? onStartSlideshow;
@@ -4284,6 +4324,8 @@ class _BottomBarState extends State<_BottomBar> {
                             } else {
                               widget.onStartSlideshow?.call();
                             }
+                          } else if (value == 'move_copy') {
+                            widget.onMoveCopy?.call();
                           } else if (value == 'rename') {
                             widget.onRename?.call();
                           } else if (value == 'wallpaper') {
@@ -4300,6 +4342,12 @@ class _BottomBarState extends State<_BottomBar> {
                                 ? context.tr.pause
                                 : context.tr.slideshow,
                           ),
+                          if (widget.onMoveCopy != null)
+                            StyledMenuAction(
+                              value: 'move_copy',
+                              icon: Icons.library_add_outlined,
+                              label: context.tr.moveOrCopy,
+                            ),
                           if (widget.onRename != null)
                             StyledMenuAction(
                               value: 'rename',
@@ -4544,6 +4592,8 @@ class _BottomBarState extends State<_BottomBar> {
                           } else if (value == 'share') {
                             ShareService.shareSingle(widget.item.path,
                                 isVideo: true);
+                          } else if (value == 'move_copy') {
+                            widget.onMoveCopy?.call();
                           } else if (value == 'rename') {
                             widget.onRename?.call();
                           }
@@ -4576,6 +4626,12 @@ class _BottomBarState extends State<_BottomBar> {
                                   icon: Icons.share_outlined,
                                   label: context.tr.share,
                                 ),
+                                if (widget.onMoveCopy != null)
+                                  StyledMenuAction(
+                                    value: 'move_copy',
+                                    icon: Icons.library_add_outlined,
+                                    label: context.tr.moveOrCopy,
+                                  ),
                                 if (widget.onRename != null)
                                   StyledMenuAction(
                                     value: 'rename',
@@ -4831,6 +4887,8 @@ class _BottomBarState extends State<_BottomBar> {
                         widget.onSelectSpeed();
                       } else if (value == 'loop') {
                         widget.onToggleLoop();
+                      } else if (value == 'move_copy') {
+                        widget.onMoveCopy?.call();
                       } else if (value == 'rename') {
                         widget.onRename?.call();
                       }
@@ -4860,6 +4918,12 @@ class _BottomBarState extends State<_BottomBar> {
                             : context.tr.loopOff,
                         isActive: widget.isLooping,
                       ),
+                      if (widget.onMoveCopy != null)
+                        StyledMenuAction(
+                          value: 'move_copy',
+                          icon: Icons.library_add_outlined,
+                          label: context.tr.moveOrCopy,
+                        ),
                       if (widget.onRename != null)
                         StyledMenuAction(
                           value: 'rename',

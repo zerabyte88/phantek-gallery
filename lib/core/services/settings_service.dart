@@ -18,7 +18,6 @@ class _K {
   static const themeMode = 'themeMode';
   static const highContrast = 'highContrast';
   static const customAccentColor = 'customAccentColor';
-  static const animateHeaderTitle = 'animateHeaderTitle';
   static const language = 'language';
   static const gridColumns = 'gridColumns';
   static const albumGridColumns = 'albumGridColumns';
@@ -46,6 +45,7 @@ class _K {
   static const secureScreen = 'secureScreen';
   static const appLockEnabled = 'appLockEnabled';
   static const appLockTimeoutSeconds = 'appLockTimeoutSeconds';
+  static const appLauncherName = 'appLauncherName';
   static const lmStudioServerUrl = 'lmStudioServerUrl';
   static const lmStudioApiKey = 'lmStudioApiKey';
   static const lmStudioModel = 'lmStudioModel';
@@ -140,7 +140,6 @@ class SettingsService {
       themeMode: themeMode,
       highContrast: _prefs.getBool(_K.highContrast) ?? false,
       customAccentColor: _prefs.getInt(_K.customAccentColor),
-      animateHeaderTitle: _prefs.getBool(_K.animateHeaderTitle) ?? true,
       language: _readEnum(_K.language, AppLanguage.values, AppLanguage.en),
       gridColumns: normalizeGridColumns(_prefs.getInt(_K.gridColumns) ?? 3),
       albumGridColumns:
@@ -176,6 +175,11 @@ class SettingsService {
       secureScreen: _prefs.getBool(_K.secureScreen) ?? false,
       appLockEnabled: _prefs.getBool(_K.appLockEnabled) ?? false,
       appLockTimeoutSeconds: _prefs.getInt(_K.appLockTimeoutSeconds) ?? 0,
+      appLauncherName: _readEnum(
+        _K.appLauncherName,
+        AppLauncherName.values,
+        AppLauncherName.phantekGallery,
+      ),
       lmStudioServerUrl: _prefs.getString(_K.lmStudioServerUrl) ??
           'http://192.168.1.2:1234/v1',
       lmStudioApiKey: _cachedApiKey,
@@ -209,7 +213,6 @@ class SettingsService {
         _prefs.setInt(_K.customAccentColor, model.customAccentColor!)
       else
         _prefs.remove(_K.customAccentColor),
-      _prefs.setBool(_K.animateHeaderTitle, model.animateHeaderTitle),
       _prefs.setString(_K.language, model.language.name),
       _prefs.setInt(_K.gridColumns, model.gridColumns),
       _prefs.setInt(_K.albumGridColumns, model.albumGridColumns),
@@ -238,6 +241,7 @@ class SettingsService {
       _prefs.setBool(_K.secureScreen, model.secureScreen),
       _prefs.setBool(_K.appLockEnabled, model.appLockEnabled),
       _prefs.setInt(_K.appLockTimeoutSeconds, model.appLockTimeoutSeconds),
+      _prefs.setString(_K.appLauncherName, model.appLauncherName.name),
       _prefs.setString(_K.lmStudioServerUrl, model.lmStudioServerUrl),
       _writeSecure(_K.lmStudioApiKey, model.lmStudioApiKey),
       _prefs.remove(_K.lmStudioApiKey),

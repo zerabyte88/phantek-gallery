@@ -25,6 +25,9 @@ import 'widgets/media_info_sheet.dart';
 import 'widgets/psd_layer_sheet.dart';
 import 'widgets/rename_dialog.dart';
 import '../../gallery/presentation/widgets/delete_confirmation_sheet.dart';
+import '../../gallery/presentation/widgets/move_copy_album_sheet.dart';
+import '../../gallery/presentation/widgets/selection_action_bar.dart';
+import '../../../core/services/media_file_ops_service.dart';
 import '../../../core/widgets/feedback_pill.dart';
 import '../../../core/services/translation/translation_models.dart';
 import '../../../core/services/translation/mlkit_translation_engine.dart';
@@ -204,6 +207,13 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
   late final ValueNotifier<int> _activeMangaPageNotifier;
   bool _isScrubbingMangaSlider = false;
   int? _mangaScrubTargetPage;
+  bool _isZoomSliderActive = false;
+  Timer? _zoomHoldTimer;
+  Timer? _zoomSliderIdleTimer;
+  int? _zoomHoldPointer;
+  Offset _zoomHoldStartPos = Offset.zero;
+  double _zoomHoldStartScale = 1.0;
+  bool _zoomDraggedWhileHolding = false;
 
   late final TranslationIsolateCoordinator _translationCoordinator;
   Timer? _slideshowTimer;
@@ -507,7 +517,11 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
       if (mounted) {
         _activeMediaNotifier = ref.read(activeViewerMediaIdProvider.notifier);
       }
-      _precacheAdjacent(_current);
+      if (_isMangaMode) {
+        _precacheMangaAround(_activeMangaPageNotifier.value);
+      } else {
+        _precacheAdjacent(_current);
+      }
       if (widget.items.isNotEmpty && _current < widget.items.length) {
         _loadPsdDataIfNeeded(widget.items[_current].path);
       }
@@ -533,9 +547,45 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
             if (PsdService.isPsd(item.path)) {
               unawaited(PsdService.instance.prewarmPsdDocument(item.path));
             } else {
-              precacheImage(screenDisplayImage(item.path), context);
+              unawaited(
+                precacheImage(
+                  screenDisplayImage(item.path),
+                  context,
+                  onError: (_, __) {},
+                ),
+              );
             }
           }
+        }
+      }
+    });
+  }
+
+  /// Precaches +/-2 pages around [mangaIndex] in natural Manga Mode order
+  /// (forward pages prioritized) to avoid blank flashes during fast scrolls or jumps.
+  void _precacheMangaAround(int mangaIndex) {
+    if (!mounted || _mangaItems.isEmpty) return;
+    _precacheTimer?.cancel();
+    _precacheTimer = Timer(const Duration(milliseconds: 120), () {
+      if (!mounted || !_isMangaMode) return;
+      final mangaList = _mangaItems;
+      for (final offset in const [1, 2, -1, -2]) {
+        final target = mangaIndex + offset;
+        if (target < 0 || target >= mangaList.length) continue;
+        final item = mangaList[target];
+        if (item.isVideo) continue;
+        if (PsdService.isPsd(item.path)) {
+          if (_precachedImagePaths.add(item.path)) {
+            unawaited(PsdService.instance.prewarmPsdDocument(item.path));
+          }
+        } else {
+          unawaited(
+            precacheImage(
+              screenDisplayImage(item.path),
+              context,
+              onError: (_, __) {},
+            ),
+          );
         }
       }
     });
@@ -573,6 +623,8 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
     }
     _transformationController.dispose();
     _zoomAnimController?.dispose();
+    _zoomHoldTimer?.cancel();
+    _zoomSliderIdleTimer?.cancel();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _settle.dispose();
     _isDraggingDown.dispose();
@@ -942,6 +994,7 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
     int mangaIdx = mangaList.indexOf(currentItem);
     if (mangaIdx < 0) mangaIdx = 0;
     _mangaPageController.jumpToPage(mangaIdx);
+    _precacheMangaAround(mangaIdx);
   }
 
   void _jumpToMangaPage(
@@ -963,8 +1016,8 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
     if (globalIndex != -1) {
       _current = globalIndex;
       _activeMediaNotifier?.state = mangaList[clamped].id;
-      _precacheAdjacent(globalIndex);
     }
+    _precacheMangaAround(clamped);
 
     if (_mangaPageController.hasClients && changed) {
       _mangaPageController.jumpToPage(clamped);
@@ -1293,6 +1346,7 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
             _activeMediaNotifier?.state = mangaList[index].id;
           }
         });
+        _precacheMangaAround(index);
         if (!_isScrubbingMangaSlider) {
           _triggerMangaTranslationForActivePage();
         }
@@ -1652,6 +1706,102 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
       targetScale,
       duration: const Duration(milliseconds: 220),
     );
+  }
+
+  void _setZoomScaleImmediate(double targetScale) {
+    _zoomAnimController?.stop();
+    final clamped = targetScale.clamp(1.0, 6.0);
+    if (clamped <= 1.02) {
+      _transformationController.value = Matrix4.identity();
+      if (_isPhotoZoomed || _isDeepZoomed) {
+        setState(() {
+          _isPhotoZoomed = false;
+          _isDeepZoomed = false;
+        });
+      }
+      return;
+    }
+    final (_, viewportSize) = resolveViewerFocalAndSize(
+      viewerKey: _activeViewerKey(),
+      fallbackLocalPos: Offset.zero,
+      fallbackSize: context.size ?? MediaQuery.sizeOf(context),
+    );
+    final focal = Offset(viewportSize.width / 2.0, viewportSize.height / 2.0);
+    _transformationController.value = _clampedFocalMatrix(
+      focal,
+      clamped,
+      viewportSize: viewportSize,
+    );
+    final nextDeep = clamped > 1.2;
+    if (!_isPhotoZoomed || _isDeepZoomed != nextDeep) {
+      setState(() {
+        _isPhotoZoomed = true;
+        _isDeepZoomed = nextDeep;
+      });
+    }
+  }
+
+  void _closeZoomSlider() {
+    _zoomSliderIdleTimer?.cancel();
+    if (_isZoomSliderActive && mounted) {
+      setState(() => _isZoomSliderActive = false);
+    }
+  }
+
+  void _scheduleZoomSliderIdleClose() {
+    _zoomSliderIdleTimer?.cancel();
+    _zoomSliderIdleTimer = Timer(const Duration(seconds: 4), _closeZoomSlider);
+  }
+
+  void _onZoomPillPointerDown(PointerDownEvent e) {
+    if (_isZoomSliderActive) {
+      _zoomSliderIdleTimer?.cancel();
+      return;
+    }
+    _zoomHoldTimer?.cancel();
+    _zoomHoldPointer = e.pointer;
+    _zoomHoldStartPos = e.position;
+    _zoomDraggedWhileHolding = false;
+    _zoomHoldTimer = Timer(const Duration(milliseconds: 650), () {
+      if (!mounted || _zoomHoldPointer != e.pointer) return;
+      HapticFeedback.mediumImpact();
+      _zoomHoldStartScale =
+          _transformationController.value.getMaxScaleOnAxis().clamp(1.0, 6.0);
+      setState(() => _isZoomSliderActive = true);
+    });
+  }
+
+  void _onZoomPillPointerMove(PointerMoveEvent e) {
+    if (_zoomHoldPointer != e.pointer) return;
+    if (!_isZoomSliderActive) {
+      if ((e.position - _zoomHoldStartPos).distance > 18.0) {
+        _zoomHoldTimer?.cancel();
+        _zoomHoldPointer = null;
+      }
+      return;
+    }
+    final dx = e.position.dx - _zoomHoldStartPos.dx;
+    if (dx.abs() > 4.0) {
+      _zoomDraggedWhileHolding = true;
+    }
+    if (_zoomDraggedWhileHolding) {
+      final targetScale = _zoomHoldStartScale + (dx / 180.0) * 5.0;
+      _setZoomScaleImmediate(targetScale);
+    }
+  }
+
+  void _onZoomPillPointerEnd(int pointer) {
+    if (_zoomHoldPointer != pointer) return;
+    _zoomHoldTimer?.cancel();
+    _zoomHoldPointer = null;
+    if (_isZoomSliderActive) {
+      if (_zoomDraggedWhileHolding) {
+        _zoomDraggedWhileHolding = false;
+        _closeZoomSlider();
+      } else {
+        _scheduleZoomSliderIdleClose();
+      }
+    }
   }
 
   void _scheduleVideoHandoff() {
@@ -2199,14 +2349,20 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
     }
 
     if (!mounted) return;
-    showFeedbackPill(
-      context,
-      message: isTrash
-          ? context.tr.itemMovedToTrash(item.name)
-          : context.tr.itemDeleted(item.name),
-      icon:
-          isTrash ? Icons.delete_outline_rounded : Icons.delete_forever_rounded,
-    );
+    if (isTrash) {
+      showTrashUndoSnackBar(
+        context: context,
+        ref: ref,
+        trashedIds: [item.id],
+        message: context.tr.itemMovedToTrash(item.name),
+      );
+    } else {
+      showFeedbackPill(
+        context,
+        message: context.tr.itemDeleted(item.name),
+        icon: Icons.delete_forever_rounded,
+      );
+    }
     if (widget.items.length <= 1) {
       Navigator.of(context).pop();
     } else {
@@ -2972,110 +3128,226 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
                 AnimatedPositioned(
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutCubic,
+                  left: 16,
                   right: 16,
                   bottom: (showBars && _mangaItems.length > 1) ? 80 : 20,
                   child: SafeArea(
                     top: false,
-                    left: false,
-                    child: ValueListenableBuilder<Matrix4>(
-                      valueListenable: _transformationController,
-                      builder: (context, matrix, _) {
-                        final scale = matrix.getMaxScaleOnAxis();
-                        final isZoomed = scale > 1.05;
-                        final visible =
-                            _barsVisible || _isCurrentlyZoomed || isZoomed;
-                        final canZoomIn = scale < 5.95;
-                        return IgnorePointer(
-                          ignoring: !visible,
-                          child: AnimatedOpacity(
-                            opacity: visible ? 1.0 : 0.0,
-                            duration: const Duration(milliseconds: 200),
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () {},
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 4, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.72),
-                                  borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: 0.18),
-                                    width: 0.8,
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      key: const ValueKey(
-                                          'manga_zoom_out_button'),
-                                      icon: Icon(
-                                        Icons.remove_rounded,
-                                        size: 18,
-                                        color: isZoomed
-                                            ? Colors.white
-                                            : Colors.white38,
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: ValueListenableBuilder<Matrix4>(
+                        valueListenable: _transformationController,
+                        builder: (context, matrix, _) {
+                          final scale = matrix.getMaxScaleOnAxis();
+                          final isZoomed = scale > 1.05;
+                          final visible = _barsVisible ||
+                              _isCurrentlyZoomed ||
+                              isZoomed ||
+                              _isZoomSliderActive;
+                          final canZoomIn = scale < 5.95;
+                          final accent = Theme.of(context).colorScheme.primary;
+                          return IgnorePointer(
+                            ignoring: !visible,
+                            child: AnimatedOpacity(
+                              opacity: visible ? 1.0 : 0.0,
+                              duration: const Duration(milliseconds: 200),
+                              child: Listener(
+                                behavior: HitTestBehavior.opaque,
+                                onPointerDown: _onZoomPillPointerDown,
+                                onPointerMove: _onZoomPillPointerMove,
+                                onPointerUp: (e) =>
+                                    _onZoomPillPointerEnd(e.pointer),
+                                onPointerCancel: (e) =>
+                                    _onZoomPillPointerEnd(e.pointer),
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () {},
+                                  child: AnimatedSize(
+                                    duration: const Duration(milliseconds: 160),
+                                    curve: Curves.easeOutCubic,
+                                    child: Container(
+                                      key: const ValueKey('manga_zoom_pill'),
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal:
+                                            _isZoomSliderActive ? 12 : 4,
+                                        vertical: 2,
                                       ),
-                                      tooltip: 'Zoom out',
-                                      constraints: const BoxConstraints(
-                                        minWidth: 34,
-                                        minHeight: 34,
-                                      ),
-                                      padding: EdgeInsets.zero,
-                                      onPressed: isZoomed
-                                          ? () => _stepZoom(1 / 1.5)
-                                          : null,
-                                    ),
-                                    GestureDetector(
-                                      key: const ValueKey(
-                                          'manga_zoom_reset_button'),
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: isZoomed ? _resetPhotoZoom : () {},
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 6, vertical: 6),
-                                        child: Text(
-                                          '${scale.toStringAsFixed(1)}x',
-                                          style: TextStyle(
-                                            color: isZoomed
-                                                ? Theme.of(context)
-                                                    .colorScheme
-                                                    .primary
-                                                : Colors.white,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                          ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(
+                                          alpha:
+                                              _isZoomSliderActive ? 0.80 : 0.72,
+                                        ),
+                                        borderRadius: BorderRadius.circular(24),
+                                        border: Border.all(
+                                          color: _isZoomSliderActive
+                                              ? accent.withValues(alpha: 0.55)
+                                              : Colors.white
+                                                  .withValues(alpha: 0.18),
+                                          width: 0.8,
                                         ),
                                       ),
+                                      child: _isZoomSliderActive
+                                          ? SizedBox(
+                                              width: 248,
+                                              height: 36,
+                                              child: Row(
+                                                children: [
+                                                  SizedBox(
+                                                    width: 36,
+                                                    child: Text(
+                                                      '${scale.toStringAsFixed(1)}x',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                      style: TextStyle(
+                                                        color: isZoomed
+                                                            ? accent
+                                                            : Colors.white,
+                                                        fontSize: 12,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  Expanded(
+                                                    child: SliderTheme(
+                                                      data: SliderTheme.of(
+                                                              context)
+                                                          .copyWith(
+                                                        trackHeight: 3.5,
+                                                        activeTrackColor:
+                                                            accent,
+                                                        inactiveTrackColor:
+                                                            Colors.white24,
+                                                        thumbColor:
+                                                            Colors.white,
+                                                        overlayColor: accent
+                                                            .withValues(
+                                                                alpha: 0.2),
+                                                        thumbShape:
+                                                            const RoundSliderThumbShape(
+                                                          enabledThumbRadius: 7,
+                                                        ),
+                                                        overlayShape:
+                                                            const RoundSliderOverlayShape(
+                                                          overlayRadius: 14,
+                                                        ),
+                                                      ),
+                                                      child: Slider(
+                                                        key: const ValueKey(
+                                                            'manga_zoom_slider'),
+                                                        min: 1.0,
+                                                        max: 6.0,
+                                                        value: scale.clamp(
+                                                            1.0, 6.0),
+                                                        onChangeStart: (_) =>
+                                                            _zoomSliderIdleTimer
+                                                                ?.cancel(),
+                                                        onChanged:
+                                                            _setZoomScaleImmediate,
+                                                        onChangeEnd: (_) =>
+                                                            _closeZoomSlider(),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  IconButton(
+                                                    key: const ValueKey(
+                                                        'manga_zoom_slider_close'),
+                                                    icon: const Icon(
+                                                      Icons.close_rounded,
+                                                      size: 16,
+                                                      color: Colors.white70,
+                                                    ),
+                                                    constraints:
+                                                        const BoxConstraints(
+                                                      minWidth: 28,
+                                                      minHeight: 28,
+                                                    ),
+                                                    padding: EdgeInsets.zero,
+                                                    onPressed: _closeZoomSlider,
+                                                  ),
+                                                ],
+                                              ),
+                                            )
+                                          : Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                IconButton(
+                                                  key: const ValueKey(
+                                                      'manga_zoom_out_button'),
+                                                  icon: Icon(
+                                                    Icons.remove_rounded,
+                                                    size: 18,
+                                                    color: isZoomed
+                                                        ? Colors.white
+                                                        : Colors.white38,
+                                                  ),
+                                                  constraints:
+                                                      const BoxConstraints(
+                                                    minWidth: 34,
+                                                    minHeight: 34,
+                                                  ),
+                                                  padding: EdgeInsets.zero,
+                                                  onPressed: isZoomed
+                                                      ? () => _stepZoom(1 / 1.5)
+                                                      : null,
+                                                ),
+                                                GestureDetector(
+                                                  key: const ValueKey(
+                                                      'manga_zoom_reset_button'),
+                                                  behavior:
+                                                      HitTestBehavior.opaque,
+                                                  onTap: isZoomed
+                                                      ? _resetPhotoZoom
+                                                      : () {},
+                                                  child: Padding(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 6,
+                                                    ),
+                                                    child: Text(
+                                                      '${scale.toStringAsFixed(1)}x',
+                                                      style: TextStyle(
+                                                        color: isZoomed
+                                                            ? accent
+                                                            : Colors.white,
+                                                        fontSize: 12,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                                IconButton(
+                                                  key: const ValueKey(
+                                                      'manga_zoom_in_button'),
+                                                  icon: Icon(
+                                                    Icons.add_rounded,
+                                                    size: 18,
+                                                    color: canZoomIn
+                                                        ? Colors.white
+                                                        : Colors.white38,
+                                                  ),
+                                                  constraints:
+                                                      const BoxConstraints(
+                                                    minWidth: 34,
+                                                    minHeight: 34,
+                                                  ),
+                                                  padding: EdgeInsets.zero,
+                                                  onPressed: canZoomIn
+                                                      ? () => _stepZoom(1.5)
+                                                      : null,
+                                                ),
+                                              ],
+                                            ),
                                     ),
-                                    IconButton(
-                                      key: const ValueKey(
-                                          'manga_zoom_in_button'),
-                                      icon: Icon(
-                                        Icons.add_rounded,
-                                        size: 18,
-                                        color: canZoomIn
-                                            ? Colors.white
-                                            : Colors.white38,
-                                      ),
-                                      tooltip: 'Zoom in',
-                                      constraints: const BoxConstraints(
-                                        minWidth: 34,
-                                        minHeight: 34,
-                                      ),
-                                      padding: EdgeInsets.zero,
-                                      onPressed: canZoomIn
-                                          ? () => _stepZoom(1.5)
-                                          : null,
-                                    ),
-                                  ],
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        );
-                      },
+                          );
+                        },
+                      ),
                     ),
                   ),
                 ),
@@ -3207,6 +3479,38 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
                                           } else {
                                             _startSlideshow();
                                           }
+                                        } else if (value == 'move_copy') {
+                                          final outcome =
+                                              await showMoveCopyFlow(
+                                                  context, ref, [item]);
+                                          if (outcome != null &&
+                                              outcome.mode ==
+                                                  MediaTransferMode.move &&
+                                              outcome
+                                                  .result.newPaths.isNotEmpty &&
+                                              mounted) {
+                                            final newPath =
+                                                outcome.result.newPaths.first;
+                                            setState(() {
+                                              widget.items[_current] =
+                                                  MediaItem(
+                                                id: item.id,
+                                                path: newPath,
+                                                name: newPath
+                                                    .split(RegExp(r'[/\\]'))
+                                                    .last,
+                                                date: item.date,
+                                                dateAdded: item.dateAdded,
+                                                size: item.size,
+                                                isVideo: item.isVideo,
+                                                duration: item.duration,
+                                                width: item.width,
+                                                height: item.height,
+                                                mimeType: item.mimeType,
+                                                album: outcome.albumName,
+                                              );
+                                            });
+                                          }
                                         } else if (value == 'rename') {
                                           final updated =
                                               await showRenameMediaDialog(
@@ -3241,6 +3545,11 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
                                           label: _isSlideshowPlaying
                                               ? context.tr.pause
                                               : context.tr.slideshow,
+                                        ),
+                                        StyledMenuAction(
+                                          value: 'move_copy',
+                                          icon: Icons.library_add_outlined,
+                                          label: context.tr.moveOrCopy,
                                         ),
                                         StyledMenuAction(
                                           value: 'rename',

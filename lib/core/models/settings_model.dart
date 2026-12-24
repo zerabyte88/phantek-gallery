@@ -24,7 +24,6 @@ class SettingsModel extends Equatable {
     this.themeMode = AppThemeMode.system,
     this.highContrast = false,
     this.customAccentColor,
-    this.animateHeaderTitle = true,
     this.language = AppLanguage.en,
     this.gridColumns = 3,
     this.albumGridColumns = 3,
@@ -52,6 +51,7 @@ class SettingsModel extends Equatable {
     this.secureScreen = false,
     this.appLockEnabled = false,
     this.appLockTimeoutSeconds = 0,
+    this.appLauncherName = AppLauncherName.phantekGallery,
     this.lmStudioServerUrl = 'http://192.168.1.2:1234/v1',
     this.lmStudioApiKey = '',
     this.lmStudioModel = '',
@@ -64,7 +64,6 @@ class SettingsModel extends Equatable {
   final AppThemeMode themeMode;
   final bool highContrast;
   final int? customAccentColor;
-  final bool animateHeaderTitle;
   final AppLanguage language;
   final int gridColumns;
   final int albumGridColumns;
@@ -138,6 +137,9 @@ class SettingsModel extends Equatable {
   /// Background duration in seconds before App Lock re-engages (0 = immediate).
   final int appLockTimeoutSeconds;
 
+  /// Launcher/task app display name preset (Phantek Gallery, Gallery, Albums).
+  final AppLauncherName appLauncherName;
+
   final String lmStudioServerUrl;
   final String lmStudioApiKey;
   final String lmStudioModel;
@@ -156,7 +158,6 @@ class SettingsModel extends Equatable {
         'themeMode': themeMode.name,
         'highContrast': highContrast,
         'customAccentColor': customAccentColor,
-        'animateHeaderTitle': animateHeaderTitle,
         'language': language.name,
         'gridColumns': gridColumns,
         'albumGridColumns': albumGridColumns,
@@ -184,6 +185,7 @@ class SettingsModel extends Equatable {
         'secureScreen': secureScreen,
         'appLockEnabled': appLockEnabled,
         'appLockTimeoutSeconds': appLockTimeoutSeconds,
+        'appLauncherName': appLauncherName.name,
         'lmStudioServerUrl': lmStudioServerUrl,
         'lmStudioApiKey': lmStudioApiKey,
         'lmStudioModel': lmStudioModel,
@@ -206,7 +208,6 @@ class SettingsModel extends Equatable {
       ),
       highContrast: map['highContrast'] as bool? ?? false,
       customAccentColor: map['customAccentColor'] as int?,
-      animateHeaderTitle: map['animateHeaderTitle'] as bool? ?? true,
       language: AppLanguage.values.firstWhere(
         (e) => e.name == map['language'],
         orElse: () => AppLanguage.en,
@@ -260,6 +261,10 @@ class SettingsModel extends Equatable {
       secureScreen: map['secureScreen'] as bool? ?? false,
       appLockEnabled: map['appLockEnabled'] as bool? ?? false,
       appLockTimeoutSeconds: map['appLockTimeoutSeconds'] as int? ?? 0,
+      appLauncherName: AppLauncherName.values.firstWhere(
+        (e) => e.name == map['appLauncherName'],
+        orElse: () => AppLauncherName.phantekGallery,
+      ),
       lmStudioServerUrl:
           map['lmStudioServerUrl'] as String? ?? 'http://192.168.1.2:1234/v1',
       lmStudioApiKey: map['lmStudioApiKey'] as String? ?? '',
@@ -284,7 +289,6 @@ class SettingsModel extends Equatable {
     bool? highContrast,
     int? customAccentColor,
     bool clearCustomAccentColor = false,
-    bool? animateHeaderTitle,
     AppLanguage? language,
     int? gridColumns,
     int? albumGridColumns,
@@ -312,6 +316,7 @@ class SettingsModel extends Equatable {
     bool? secureScreen,
     bool? appLockEnabled,
     int? appLockTimeoutSeconds,
+    AppLauncherName? appLauncherName,
     String? lmStudioServerUrl,
     String? lmStudioApiKey,
     String? lmStudioModel,
@@ -326,7 +331,6 @@ class SettingsModel extends Equatable {
       customAccentColor: clearCustomAccentColor
           ? null
           : (customAccentColor ?? this.customAccentColor),
-      animateHeaderTitle: animateHeaderTitle ?? this.animateHeaderTitle,
       language: language ?? this.language,
       gridColumns: normalizeGridColumns(gridColumns ?? this.gridColumns),
       albumGridColumns:
@@ -357,6 +361,7 @@ class SettingsModel extends Equatable {
       appLockEnabled: appLockEnabled ?? this.appLockEnabled,
       appLockTimeoutSeconds:
           appLockTimeoutSeconds ?? this.appLockTimeoutSeconds,
+      appLauncherName: appLauncherName ?? this.appLauncherName,
       lmStudioServerUrl: lmStudioServerUrl ?? this.lmStudioServerUrl,
       lmStudioApiKey: lmStudioApiKey ?? this.lmStudioApiKey,
       lmStudioModel: lmStudioModel ?? this.lmStudioModel,
@@ -376,7 +381,6 @@ class SettingsModel extends Equatable {
         themeMode,
         highContrast,
         customAccentColor,
-        animateHeaderTitle,
         language,
         gridColumns,
         albumGridColumns,
@@ -404,6 +408,7 @@ class SettingsModel extends Equatable {
         secureScreen,
         appLockEnabled,
         appLockTimeoutSeconds,
+        appLauncherName,
         lmStudioServerUrl,
         lmStudioApiKey,
         lmStudioModel,
@@ -433,5 +438,19 @@ extension AppThemeModeLabel on AppThemeMode {
         AppThemeMode.amoledMidnight => 'Midnight',
         AppThemeMode.amoledPure => 'Dark Mode',
         AppThemeMode.amoledSakura => 'Sakura',
+      };
+}
+
+enum AppLauncherName {
+  phantekGallery,
+  gallery,
+  albums,
+}
+
+extension AppLauncherNameExt on AppLauncherName {
+  String get label => switch (this) {
+        AppLauncherName.phantekGallery => 'Phantek Gallery',
+        AppLauncherName.gallery => 'Gallery',
+        AppLauncherName.albums => 'Albums',
       };
 }

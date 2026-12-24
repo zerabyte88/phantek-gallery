@@ -9,6 +9,7 @@ import 'core/localization/app_language.dart';
 import 'core/localization/app_localizations.dart';
 import 'core/models/settings_model.dart';
 import 'core/providers/settings_provider.dart';
+import 'core/services/app_identity_service.dart';
 import 'core/services/app_lock_service.dart';
 import 'core/services/license_service.dart';
 import 'core/services/screen_keeper_service.dart';
@@ -65,6 +66,9 @@ class _PhantekGalleryAppState extends ConsumerState<PhantekGalleryApp>
       final settings = ref.read(settingsNotifierProvider);
       if (settings.secureScreen) {
         ScreenKeeperService.setSecure(true);
+      }
+      if (settings.appLauncherName != AppLauncherName.phantekGallery) {
+        AppIdentityService.syncTaskLabel(settings.appLauncherName);
       }
       if (_isLocked) {
         _promptUnlock();
@@ -174,6 +178,9 @@ class _PhantekGalleryAppState extends ConsumerState<PhantekGalleryApp>
     final appLockEnabled = ref.watch(
       settingsNotifierProvider.select((s) => s.appLockEnabled),
     );
+    final appLauncherName = ref.watch(
+      settingsNotifierProvider.select((s) => s.appLauncherName),
+    );
 
     final baseDarkTheme = switch (themeMode) {
       AppThemeMode.amoledMidnight => AppTheme.amoledMidnight,
@@ -216,7 +223,7 @@ class _PhantekGalleryAppState extends ConsumerState<PhantekGalleryApp>
 
     return MaterialApp(
       navigatorKey: rootNavigatorKey,
-      title: 'Phantek Gallery',
+      title: appLauncherName.label,
       debugShowCheckedModeBanner: false,
       locale: language.locale ?? const Locale('en'),
       supportedLocales: AppLanguage.supportedLocales,

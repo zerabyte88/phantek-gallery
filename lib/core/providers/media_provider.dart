@@ -7,12 +7,10 @@ import '../services/media_scanner_service.dart';
 import '../services/media_cache_service.dart';
 import 'settings_provider.dart';
 
-/// Singleton scanner – no analytics, no network, 100% local.
 final mediaScannerProvider = Provider<MediaScannerService>(
   (_) => MediaScannerService(),
 );
 
-/// Raw scanned media list state.
 class MediaListNotifier extends AsyncNotifier<List<MediaItem>> {
   final Set<String> _deletedIds = {};
   bool _backgroundRefreshing = false;
@@ -25,42 +23,40 @@ class MediaListNotifier extends AsyncNotifier<List<MediaItem>> {
       settingsNotifierProvider.select((s) => s.excludedFolders),
     );
 
-    // Load from disk cache first for instant display.
     final cached = await MediaCacheService.instance.load();
     if (cached != null && cached.isNotEmpty) {
-      // Filter out items in excluded folders and recently deleted IDs.
       final visible = cached
           .where((e) => !excludedFolders.any((f) => e.path.startsWith(f)))
           .where((e) => !_deletedIds.contains(e.id))
           .toList();
 
-      // Trigger background refresh to detect file changes.
       Future.microtask(() => _backgroundRefresh(excludedFolders));
       return visible;
     }
 
-    // Full media scan on initial launch.
     return _scan(excludedFolders);
   }
 
   String _excludedKey(List<String> excludedFolders) =>
       excludedFolders.join('\u0000');
 
-  Future<List<MediaItem>> _scan(List<String> excludedFolders) async {
+  Future<List<MediaItem>> _scan(
+    List<String> excludedFolders, {
+    bool forceNew = false,
+  }) async {
     final key = _excludedKey(excludedFolders);
     Future<List<MediaItem>> scanFuture;
 
-    if (_inFlightScan != null && _inFlightExcludedKey == key) {
+    if (!forceNew && _inFlightScan != null && _inFlightExcludedKey == key) {
       scanFuture = _inFlightScan!;
     } else {
       final previous = _inFlightScan;
       if (previous != null) {
-        // Wait for any overlapping scan with different excluded folders so two
-        // full scans never run simultaneously.
+        // Serialize overlapping scans; start a fresh one when forceNew is set.
         try {
           await previous;
         } catch (_) {}
-        if (_inFlightScan != null && _inFlightExcludedKey == key) {
+        if (!forceNew && _inFlightScan != null && _inFlightExcludedKey == key) {
           scanFuture = _inFlightScan!;
         } else {
           scanFuture = _startScan(excludedFolders, key);
@@ -84,7 +80,6 @@ class MediaListNotifier extends AsyncNotifier<List<MediaItem>> {
     future = () async {
       try {
         final items = await scanner.scanAll(excludedFolders: excludedFolders);
-        // Persist full list to cache for subsequent launches.
         MediaCacheService.instance.save(items);
         return items;
       } finally {
@@ -104,7 +99,6 @@ class MediaListNotifier extends AsyncNotifier<List<MediaItem>> {
     _backgroundRefreshing = true;
     try {
       final fresh = await _scan(excludedFolders);
-      // Update data only if the current state is still active.
       if (state.hasValue) {
         state = AsyncData(fresh);
       }
@@ -114,10 +108,8 @@ class MediaListNotifier extends AsyncNotifier<List<MediaItem>> {
     }
   }
 
-  /// Set of deleted or trashed media IDs currently filtered out from scans.
   Set<String> get deletedIds => Set.unmodifiable(_deletedIds);
 
-  /// Instantly removes items from state.
   void removeItems(Iterable<String> ids) {
     _deletedIds.addAll(ids);
     state = state.whenData(
@@ -125,23 +117,20 @@ class MediaListNotifier extends AsyncNotifier<List<MediaItem>> {
     );
   }
 
-  /// Un-blacklists items when restored from trash.
   void restoreItems(Iterable<String> ids) {
     _deletedIds.removeAll(ids);
   }
 
-  /// Updates a single item in state (e.g. after rename).
   void updateItem(MediaItem updated) {
     state = state.whenData(
       (items) => items.map((e) => e.id == updated.id ? updated : e).toList(),
     );
   }
 
-  /// Refreshes media list from disk in the background.
-  Future<void> refresh() async {
+  Future<void> refresh({bool forceNew = false}) async {
     final settings = ref.read(settingsNotifierProvider);
     final updated = await AsyncValue.guard(
-      () => _scan(settings.excludedFolders),
+      () => _scan(settings.excludedFolders, forceNew: forceNew),
     );
     if (updated.hasValue) {
       state = updated;
@@ -153,7 +142,6 @@ final mediaListProvider =
     AsyncNotifierProvider<MediaListNotifier, List<MediaItem>>(
         MediaListNotifier.new);
 
-/// Derived provider: applies sort + filter on top of [mediaListProvider].
 final filteredMediaProvider = Provider<AsyncValue<List<MediaItem>>>((ref) {
   final raw = ref.watch(mediaListProvider);
   final settings = ref.watch(settingsNotifierProvider);
@@ -204,6 +192,5 @@ List<MediaItem> applyFiltersAndSort(
   };
 }
 
-/// Tracks the media ID currently visible in the full-screen photo/video viewer.
-/// Gallery and Album screens listen to this to silently align their scroll viewports.
+/// Active media ID in viewer, used by grids to keep scroll aligned.
 final activeViewerMediaIdProvider = StateProvider<String?>((ref) => null);

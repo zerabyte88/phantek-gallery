@@ -21,7 +21,6 @@ import '../../../core/localization/app_localizations.dart';
 import '../../../core/services/share_service.dart';
 import '../../../app/router.dart';
 import '../../../core/utils/media_utils.dart';
-import '../../../core/widgets/animated_flame_title.dart';
 import '../../../core/widgets/bouncy_tap.dart';
 import '../../../core/widgets/styled_popup_menu.dart';
 import '../../../core/widgets/theme_header_background.dart';
@@ -33,6 +32,8 @@ import 'widgets/grid_hi_res_scope.dart';
 import 'widgets/media_grid_item.dart';
 import 'widgets/delete_confirmation_sheet.dart';
 import 'widgets/manga_folder_picker_sheet.dart';
+import 'widgets/move_copy_album_sheet.dart';
+import 'widgets/selection_action_bar.dart';
 import '../../../core/widgets/feedback_pill.dart';
 
 class GalleryScreen extends ConsumerStatefulWidget {
@@ -76,7 +77,6 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
     FilterOption.albums: ScrollController(),
   };
 
-  // Memoized tab items for smooth tab transitions.
   List<MediaItem>? _cachedAllItemsRef;
   SortOption? _cachedSort;
   String? _cachedSearchQuery;
@@ -521,6 +521,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
   }
 
   void _startSelect(String id) {
+    HapticFeedback.mediumImpact();
     setState(() {
       _selecting = true;
       _selected.add(id);
@@ -570,6 +571,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
     ref.read(mediaListProvider.notifier).removeItems(toDeleteIds);
     _clearSelection();
 
+    final trashedIds = <String>[];
     var successCount = 0;
     for (final item in toDelete) {
       try {
@@ -577,6 +579,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
           await ref
               .read(trashProvider.notifier)
               .moveToTrash(id: item.id, path: item.path, isVideo: item.isVideo);
+          trashedIds.add(item.id);
         } else {
           final f = File(item.path);
           if (await f.exists()) await f.delete();
@@ -591,7 +594,17 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
     }
     if (mounted) {
       ref.read(mediaListProvider.notifier).refresh();
-      if (successCount < toDelete.length) {
+      if (settings.enableTrash && trashedIds.isNotEmpty) {
+        final msg = trashedIds.length == 1
+            ? context.tr.itemMovedToTrash(toDelete.first.name)
+            : context.tr.itemsMovedToTrashCount(trashedIds.length);
+        showTrashUndoSnackBar(
+          context: context,
+          ref: ref,
+          trashedIds: trashedIds,
+          message: msg,
+        );
+      } else if (successCount < toDelete.length) {
         showFeedbackPill(
           context,
           message: 'Processed $successCount of ${toDelete.length} items.',
@@ -600,13 +613,39 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
       } else {
         showFeedbackPill(
           context,
-          message:
-              settings.enableTrash ? context.tr.moveToTrash : context.tr.delete,
-          icon: settings.enableTrash
-              ? Icons.delete_outline_rounded
-              : Icons.delete_forever_rounded,
+          message: context.tr.delete,
+          icon: Icons.delete_forever_rounded,
         );
       }
+    }
+  }
+
+  void _toggleFavoriteSelected(List<MediaItem> allItems) {
+    final ids =
+        allItems.where((e) => _selected.contains(e.id)).map((e) => e.id).toList();
+    if (ids.isEmpty) return;
+    final currentFavs = ref.read(settingsNotifierProvider).favoriteIds;
+    final allFav = ids.every((id) => currentFavs.contains(id));
+    final updated = List<String>.from(currentFavs);
+    if (allFav) {
+      updated.removeWhere((id) => ids.contains(id));
+    } else {
+      for (final id in ids) {
+        if (!updated.contains(id)) updated.add(id);
+      }
+    }
+    ref
+        .read(settingsNotifierProvider.notifier)
+        .update((s) => s.copyWith(favoriteIds: updated));
+    _clearSelection();
+  }
+
+  Future<void> _moveCopySelected(List<MediaItem> allItems) async {
+    final chosen = allItems.where((e) => _selected.contains(e.id)).toList();
+    if (chosen.isEmpty) return;
+    final outcome = await showMoveCopyFlow(context, ref, chosen);
+    if (outcome != null && mounted) {
+      _clearSelection();
     }
   }
 
@@ -685,6 +724,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
     ref.read(mediaListProvider.notifier).removeItems(toDeleteIds);
     _clearSelection();
 
+    final trashedIds = <String>[];
     var successCount = 0;
     for (final item in toDelete) {
       try {
@@ -694,6 +734,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
                 path: item.path,
                 isVideo: item.isVideo,
               );
+          trashedIds.add(item.id);
         } else {
           final f = File(item.path);
           if (await f.exists()) await f.delete();
@@ -708,7 +749,17 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
     }
     if (mounted) {
       ref.read(mediaListProvider.notifier).refresh();
-      if (successCount < toDelete.length) {
+      if (isTrash && trashedIds.isNotEmpty) {
+        final msg = trashedIds.length == 1
+            ? context.tr.itemMovedToTrash(toDelete.first.name)
+            : context.tr.itemsMovedToTrashCount(trashedIds.length);
+        showTrashUndoSnackBar(
+          context: context,
+          ref: ref,
+          trashedIds: trashedIds,
+          message: msg,
+        );
+      } else if (successCount < toDelete.length) {
         showFeedbackPill(
           context,
           message: 'Processed $successCount of ${toDelete.length} items.',
@@ -717,16 +768,10 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
       } else {
         showFeedbackPill(
           context,
-          message: isTrash
-              ? (successCount == 1
-                  ? context.tr.itemMovedToTrash(toDelete.first.name)
-                  : context.tr.itemsMovedToTrashCount(successCount))
-              : (successCount == 1
-                  ? context.tr.itemDeleted(toDelete.first.name)
-                  : context.tr.itemsDeletedCount(successCount)),
-          icon: isTrash
-              ? Icons.delete_outline_rounded
-              : Icons.delete_forever_rounded,
+          message: successCount == 1
+              ? context.tr.itemDeleted(toDelete.first.name)
+              : context.tr.itemsDeletedCount(successCount),
+          icon: Icons.delete_forever_rounded,
         );
       }
     }
@@ -975,9 +1020,41 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
             ],
           ),
           automaticallyImplyLeading: false,
-          leading: null,
+          leading: _selecting
+              ? SelectionSelectAllButton(
+                  selectedCount: _selected.length,
+                  totalCount: isAlbums
+                      ? (mediaAsync.hasValue
+                          ? _getMemoizedAlbums(settings).length
+                          : 0)
+                      : _currentTabItems.length,
+                  onPressed: () {
+                    if (isAlbums) {
+                      final allAlbums = mediaAsync.hasValue
+                          ? _getMemoizedAlbums(settings)
+                          : const <Album>[];
+                      setState(() {
+                        if (_selected.length == allAlbums.length) {
+                          _selected.clear();
+                        } else {
+                          _selected.addAll(allAlbums.map((e) => e.name));
+                        }
+                      });
+                    } else {
+                      final all = _currentTabItems;
+                      setState(() {
+                        if (_selected.length == all.length) {
+                          _selected.clear();
+                        } else {
+                          _selected.addAll(all.map((e) => e.id));
+                        }
+                      });
+                    }
+                  },
+                )
+              : null,
           titleSpacing: 16.0,
-          centerTitle: !_selecting,
+          centerTitle: true,
           title: AnimatedBuilder(
             animation: _searchAnimController,
             builder: (context, child) {
@@ -992,10 +1069,14 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
               );
             },
             child: _selecting
-                ? Text('${_selected.length} ${context.tr.selected}')
-                : (settings.animateHeaderTitle
-                    ? const AnimatedFlameTitle(title: 'Phantek')
-                    : const SizedBox.shrink()),
+                ? Text(
+                    '${_selected.length} ${context.tr.selected}',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  )
+                : const SizedBox.shrink(),
           ),
           actions: [
             AnimatedBuilder(
@@ -1132,6 +1213,44 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
             );
           },
         ),
+        bottomNavigationBar: isAlbums
+            ? SelectionActionBar(
+                visible: _selecting,
+                enabled: _selected.isNotEmpty,
+                onDelete: () {
+                  final allItems = mediaAsync.valueOrNull ?? const [];
+                  final allAlbums = mediaAsync.hasValue
+                      ? _getMemoizedAlbums(settings)
+                      : const <Album>[];
+                  _deleteSelectedAlbums(allItems, allAlbums);
+                },
+              )
+            : Builder(
+                builder: (_) {
+                  final allItems = mediaAsync.valueOrNull ?? const [];
+                  final selectedIds = _selected;
+                  final allFavorited = selectedIds.isNotEmpty &&
+                      selectedIds
+                          .every((id) => settings.favoriteIds.contains(id));
+                  return SelectionActionBar(
+                    visible: _selecting,
+                    enabled: selectedIds.isNotEmpty,
+                    isAllFavorited: allFavorited,
+                    onShare: () {
+                      final paths = allItems
+                          .where((e) => selectedIds.contains(e.id))
+                          .map((e) => e.path)
+                          .toList();
+                      if (paths.isNotEmpty) {
+                        ShareService.shareFiles(paths);
+                      }
+                    },
+                    onFavorite: () => _toggleFavoriteSelected(allItems),
+                    onMoveCopy: () => _moveCopySelected(allItems),
+                    onDelete: () => _deleteSelected(allItems),
+                  );
+                },
+              ),
       ),
     );
   }
@@ -1143,102 +1262,14 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
     bool isAlbums,
   ) {
     if (_selecting) {
-      if (isAlbums) {
-        final allItems = mediaAsync.value ?? [];
-        final allAlbums = mediaAsync.hasValue
-            ? _getMemoizedAlbums(settings)
-            : const <Album>[];
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            BouncyTap(
-              scaleDown: 0.88,
-              child: IconButton(
-                icon: const Icon(Icons.select_all),
-                tooltip: context.tr.selectAll,
-                onPressed: () {
-                  setState(() {
-                    if (_selected.length == allAlbums.length) {
-                      _selected.clear();
-                    } else {
-                      _selected.addAll(allAlbums.map((e) => e.name));
-                    }
-                  });
-                },
-              ),
-            ),
-            BouncyTap(
-              scaleDown: 0.88,
-              child: IconButton(
-                icon: const Icon(Icons.delete_outline),
-                tooltip: context.tr.deleteSelectedAlbums,
-                onPressed: () => _deleteSelectedAlbums(allItems, allAlbums),
-              ),
-            ),
-            BouncyTap(
-              scaleDown: 0.88,
-              child: IconButton(
-                icon: const Icon(Icons.close),
-                onPressed: _clearSelection,
-              ),
-            ),
-          ],
-        );
-      } else {
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            BouncyTap(
-              scaleDown: 0.88,
-              child: IconButton(
-                icon: const Icon(Icons.share_outlined),
-                tooltip: context.tr.share,
-                onPressed: () {
-                  final paths = (mediaAsync.value ?? [])
-                      .where((e) => _selected.contains(e.id))
-                      .map((e) => e.path)
-                      .toList();
-                  if (paths.isNotEmpty) {
-                    ShareService.shareFiles(paths);
-                  }
-                },
-              ),
-            ),
-            BouncyTap(
-              scaleDown: 0.88,
-              child: IconButton(
-                icon: const Icon(Icons.select_all),
-                tooltip: context.tr.selectAll,
-                onPressed: () {
-                  final all = _currentTabItems;
-                  setState(() {
-                    if (_selected.length == all.length) {
-                      _selected.clear();
-                    } else {
-                      _selected.addAll(all.map((e) => e.id));
-                    }
-                  });
-                },
-              ),
-            ),
-            BouncyTap(
-              scaleDown: 0.88,
-              child: IconButton(
-                icon: const Icon(Icons.delete_outline),
-                tooltip: context.tr.deleteSelected,
-                onPressed: () => _deleteSelected(mediaAsync.value ?? []),
-              ),
-            ),
-            BouncyTap(
-              scaleDown: 0.88,
-              child: IconButton(
-                icon: const Icon(Icons.close),
-                onPressed: _clearSelection,
-              ),
-            ),
-          ],
-        );
-      }
+      return BouncyTap(
+        scaleDown: 0.88,
+        child: IconButton(
+          key: const ValueKey('selection_close_button'),
+          icon: const Icon(Icons.close_rounded),
+          onPressed: _clearSelection,
+        ),
+      );
     }
 
     return Row(
@@ -1432,8 +1463,9 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
             child: GridView.builder(
               key: PageStorageKey(storageKey),
               controller: controller,
-              physics:
-                  _isPinching ? const NeverScrollableScrollPhysics() : null,
+              physics: _isPinching
+                  ? const NeverScrollableScrollPhysics()
+                  : const AlwaysScrollableScrollPhysics(),
               cacheExtent: 350.0,
               addAutomaticKeepAlives: false,
               padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
@@ -1506,7 +1538,9 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
           child: ListView.builder(
             key: PageStorageKey(storageKey),
             controller: controller,
-            physics: _isPinching ? const NeverScrollableScrollPhysics() : null,
+            physics: _isPinching
+                ? const NeverScrollableScrollPhysics()
+                : const AlwaysScrollableScrollPhysics(),
             cacheExtent: 350.0,
             addAutomaticKeepAlives: false,
             padding: const EdgeInsets.only(bottom: 16),
@@ -2091,7 +2125,9 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen>
         child: GridView.builder(
           key: PageStorageKey(storageKey),
           controller: controller,
-          physics: _isPinching ? const NeverScrollableScrollPhysics() : null,
+          physics: _isPinching
+              ? const NeverScrollableScrollPhysics()
+              : const AlwaysScrollableScrollPhysics(),
           addAutomaticKeepAlives: false,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -2201,7 +2237,6 @@ class _ErrorState extends StatelessWidget {
   }
 }
 
-/// Keeps PageView children alive in memory.
 class _KeepAlivePage extends StatefulWidget {
   const _KeepAlivePage({required this.child});
   final Widget child;
@@ -2222,8 +2257,7 @@ class _KeepAlivePageState extends State<_KeepAlivePage>
   }
 }
 
-/// Estimates the target scroll offset so the same top items stay aligned when
-/// crossfading between [fromCols] and [toCols] in a uniform [GridView].
+/// Maps scroll offset across column counts so top visible items stay aligned.
 double estimateGridPinchScrollOffset({
   required double currentOffset,
   required double viewportWidth,

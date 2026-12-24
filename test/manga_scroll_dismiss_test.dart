@@ -316,6 +316,42 @@ void main() {
     });
 
     testWidgets(
+        'Manga zoom pill is centered and transforms into draggable slider after holding 1s',
+        (tester) async {
+      await tester.pumpWidget(buildViewer(mangaMode: true));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+
+      final pill = find.byKey(const ValueKey('manga_zoom_pill'));
+      expect(pill, findsOneWidget);
+
+      // Horizontally centered on viewport.
+      final pillRect = tester.getRect(pill);
+      final screenWidth =
+          tester.getSize(find.byType(ImageViewerScreen)).width;
+      expect(pillRect.center.dx, closeTo(screenWidth / 2, 2.0));
+
+      // Hold for ~0.65s (< 1s) -> morphs into zoom slider without firing on quick tap.
+      final gesture = await tester.startGesture(pillRect.center);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('manga_zoom_slider')), findsNothing);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('manga_zoom_slider')), findsOneWidget);
+
+      // Drag right while holding to zoom in continuously.
+      await gesture.moveBy(const Offset(72, 0));
+      await tester.pump();
+      expect(find.text('1.0x'), findsNothing);
+
+      // Release after dragging -> collapses back to button pill and keeps zoom.
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('manga_zoom_slider')), findsNothing);
+      expect(find.byKey(const ValueKey('manga_zoom_in_button')), findsOneWidget);
+    });
+
+    testWidgets(
         'Manga translating indicator renders centered Column with spinner above outlined text and no pill container',
         (tester) async {
       const label = 'Translating page...';

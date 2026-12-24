@@ -13,7 +13,6 @@ import 'package:phantek_gallery/core/services/translation/lm_studio_translation_
 import 'package:phantek_gallery/core/services/translation/manga_ocr_service.dart';
 import 'package:phantek_gallery/core/services/translation/translation_isolate_coordinator.dart';
 import 'package:phantek_gallery/features/player/presentation/widgets/manga_translation_overlay.dart';
-import 'package:phantek_gallery/features/player/presentation/widgets/zigzag_progress_bar.dart';
 import 'package:phantek_gallery/features/player/presentation/image_viewer_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -999,37 +998,6 @@ void main() {
       expect(find.text('Manga Translation'), findsOneWidget);
       expect(find.text('Speech Bubbles Only'), findsOneWidget);
       expect(find.text('Full Page (with SFX)'), findsOneWidget);
-    });
-  });
-
-  group('ZigzagProgressBar Widget Tests', () {
-    testWidgets(
-        'ZigzagProgressBar renders without error at progress 0.0 and 0.5',
-        (tester) async {
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: Center(
-              child: ZigzagProgressBar(
-                progress: 0.5,
-                isProcessing: true,
-                width: 250,
-                height: 24,
-              ),
-            ),
-          ),
-        ),
-      );
-
-      expect(find.byType(ZigzagProgressBar), findsOneWidget);
-      expect(
-        find.byWidgetPredicate(
-            (w) => w is CustomPaint && w.painter is ZigzagProgressPainter),
-        findsOneWidget,
-      );
-
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pump(const Duration(milliseconds: 500));
     });
   });
 
