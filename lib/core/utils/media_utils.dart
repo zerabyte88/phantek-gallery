@@ -1,13 +1,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
 
-/// Lightweight helpers for formatting media metadata.
-/// No external network calls \u2013 100% local.
+/// Lightweight local helpers for formatting media metadata.
 class MediaUtils {
   MediaUtils._();
 
-  static final _dateFormatter = DateFormat('dd MMM yyyy');
-  static final _dateTimeFormatter = DateFormat('dd MMM yyyy  HH:mm');
   static final RegExp _pathSepRegex = RegExp(r'[/\\]');
 
   /// Returns true if any path segment starts with '.' (other than '.').
@@ -38,9 +35,6 @@ class MediaUtils {
     final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
     return h > 0 ? '$h:$m:$s' : '$m:$s';
   }
-
-  static String formatDate(DateTime dt) => _dateFormatter.format(dt);
-  static String formatDateTime(DateTime dt) => _dateTimeFormatter.format(dt);
 
   /// Formats date for media viewer top bar: "September 15" or "September 15, 2024".
   static String formatViewerDate(DateTime dt) {
@@ -132,9 +126,7 @@ class MediaUtils {
       return 'f/${fNumber.toInt()}';
     }
     final formatted = fNumber.toStringAsFixed(1);
-    return formatted.endsWith('.0')
-        ? 'f/${fNumber.round()}'
-        : 'f/$formatted';
+    return formatted.endsWith('.0') ? 'f/${fNumber.round()}' : 'f/$formatted';
   }
 
   /// Formats shutter speed in seconds (e.g. 0.008 -> "1/125 s", 2.0 -> "2 s").

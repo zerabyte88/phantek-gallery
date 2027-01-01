@@ -8,6 +8,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:photo_manager/photo_manager.dart';
+import '../../../app/router.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/models/media_item.dart';
 import '../../../core/providers/media_provider.dart';
@@ -3220,8 +3221,8 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
                                                             Colors.white24,
                                                         thumbColor:
                                                             Colors.white,
-                                                        overlayColor: accent
-                                                            .withValues(
+                                                        overlayColor:
+                                                            accent.withValues(
                                                                 alpha: 0.2),
                                                         thumbShape:
                                                             const RoundSliderThumbShape(
@@ -3525,6 +3526,25 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
                                               item.path);
                                         } else if (value == 'manga') {
                                           _toggleMangaMode();
+                                        } else if (value == 'settings') {
+                                          if (_isSlideshowPlaying) {
+                                            _stopSlideshow();
+                                          }
+                                          await Navigator.of(context)
+                                              .openSettings();
+                                          if (!mounted) return;
+                                          final updated = ref
+                                              .read(settingsNotifierProvider);
+                                          ScreenKeeperService.setKeepScreenOn(
+                                              updated.keepScreenOn);
+                                          if (updated.maxBrightnessOnMedia !=
+                                              _didSetMaxBrightness) {
+                                            _didSetMaxBrightness =
+                                                updated.maxBrightnessOnMedia;
+                                            ScreenKeeperService
+                                                .setMaxBrightness(
+                                                    _didSetMaxBrightness);
+                                          }
                                         }
                                       },
                                       actions: [
@@ -3560,6 +3580,11 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
                                           value: 'wallpaper',
                                           icon: Icons.wallpaper_outlined,
                                           label: context.tr.setAsWallpaper,
+                                        ),
+                                        StyledMenuAction(
+                                          value: 'settings',
+                                          icon: Icons.settings_outlined,
+                                          label: context.tr.settings,
                                         ),
                                       ],
                                       child: _ViewerActionButton(

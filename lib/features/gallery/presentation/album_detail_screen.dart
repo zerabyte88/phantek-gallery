@@ -1089,6 +1089,8 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                             setState(() {
                               _selecting = true;
                             });
+                          } else if (value == 'settings') {
+                            Navigator.of(context).openSettings();
                           }
                         },
                         actions: [
@@ -1108,6 +1110,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                             value: 'select',
                             icon: Icons.checklist_rounded,
                             label: context.tr.select,
+                          ),
+                          StyledMenuAction(
+                            value: 'settings',
+                            icon: Icons.settings_outlined,
+                            label: context.tr.settings,
                           ),
                         ],
                       ),
@@ -1315,46 +1322,46 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                   physics: _isPinching
                                       ? const NeverScrollableScrollPhysics()
                                       : const AlwaysScrollableScrollPhysics(),
-                                cacheExtent: 350.0,
-                                addAutomaticKeepAlives: false,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 8),
-                                gridDelegate:
-                                    SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: settings.albumGridColumns,
-                                  crossAxisSpacing: 12,
-                                  mainAxisSpacing: 16,
-                                  childAspectRatio: 0.74,
+                                  cacheExtent: 350.0,
+                                  addAutomaticKeepAlives: false,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 8),
+                                  gridDelegate:
+                                      SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: settings.albumGridColumns,
+                                    crossAxisSpacing: 12,
+                                    mainAxisSpacing: 16,
+                                    childAspectRatio: 0.74,
+                                  ),
+                                  itemCount: subfolderNames.length,
+                                  itemBuilder: (_, i) {
+                                    final sub = subfolderNames[i];
+                                    final subItems =
+                                        subfolderItemsMap[sub] ?? const [];
+                                    final cover = subItems.isNotEmpty
+                                        ? subItems.first
+                                        : null;
+                                    if (cover == null) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    final subAlbum = Album(
+                                      name: sub,
+                                      items: subItems,
+                                      coverItem: cover,
+                                    );
+                                    return AlbumGridItem(
+                                      key: ValueKey(sub),
+                                      album: subAlbum,
+                                      gridColumns: settings.albumGridColumns,
+                                      onTap: () {
+                                        setState(() {
+                                          _selectedSubfolder = sub;
+                                          _syncPageControllerToFilter();
+                                        });
+                                      },
+                                    );
+                                  },
                                 ),
-                                itemCount: subfolderNames.length,
-                                itemBuilder: (_, i) {
-                                  final sub = subfolderNames[i];
-                                  final subItems =
-                                      subfolderItemsMap[sub] ?? const [];
-                                  final cover = subItems.isNotEmpty
-                                      ? subItems.first
-                                      : null;
-                                  if (cover == null) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  final subAlbum = Album(
-                                    name: sub,
-                                    items: subItems,
-                                    coverItem: cover,
-                                  );
-                                  return AlbumGridItem(
-                                    key: ValueKey(sub),
-                                    album: subAlbum,
-                                    gridColumns: settings.albumGridColumns,
-                                    onTap: () {
-                                      setState(() {
-                                        _selectedSubfolder = sub;
-                                        _syncPageControllerToFilter();
-                                      });
-                                    },
-                                  );
-                                },
-                              ),
                               ),
                             ),
                           ),
@@ -1439,9 +1446,9 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                                       .notifier)
                                                   .refresh(),
                                               child: LayoutBuilder(
-                                                builder: (context,
-                                                        constraints) =>
-                                                    SingleChildScrollView(
+                                                builder:
+                                                    (context, constraints) =>
+                                                        SingleChildScrollView(
                                                   physics:
                                                       const AlwaysScrollableScrollPhysics(),
                                                   child: ConstrainedBox(
@@ -1455,8 +1462,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                                             MainAxisSize.min,
                                                         children: [
                                                           Icon(
-                                                            _searchQuery
-                                                                    .isNotEmpty
+                                                            _searchQuery.isNotEmpty
                                                                 ? Icons
                                                                     .search_off_outlined
                                                                 : Icons
@@ -1535,94 +1541,101 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                                         .notifier)
                                                     .refresh(),
                                                 child: DragSelectGrid(
-                                                isSelecting: _selecting,
-                                                itemCount: pageItems.length,
-                                                crossAxisCount:
-                                                    settings.gridColumns,
-                                                crossAxisSpacing: 2,
-                                                mainAxisSpacing: 2,
-                                                padding:
-                                                    const EdgeInsets.all(2),
-                                                scrollController:
-                                                    _scrollControllers[tab]!,
-                                                idAt: (i) => pageItems[i].id,
-                                                isSelected: (id) =>
-                                                    _selected.contains(id),
-                                                onRangeSelectionChanged:
-                                                    (ids, select) {
-                                                  setState(() {
-                                                    if (select) {
-                                                      _selected.addAll(ids);
-                                                      _selecting = true;
-                                                    } else {
-                                                      _selected.removeAll(ids);
-                                                    }
-                                                  });
-                                                },
-                                                child: GridView.builder(
-                                                  key: PageStorageKey(
-                                                    'album_${widget.albumName}_${_selectedSubfolder ?? 'all'}_${tab.name}',
-                                                  ),
-                                                  controller:
-                                                      _scrollControllers[tab],
-                                                  physics: _isPinching
-                                                      ? const NeverScrollableScrollPhysics()
-                                                      : const AlwaysScrollableScrollPhysics(),
-                                                  cacheExtent: 350.0,
-                                                  addAutomaticKeepAlives: false,
+                                                  isSelecting: _selecting,
+                                                  itemCount: pageItems.length,
+                                                  crossAxisCount:
+                                                      settings.gridColumns,
+                                                  crossAxisSpacing: 2,
+                                                  mainAxisSpacing: 2,
                                                   padding:
                                                       const EdgeInsets.all(2),
-                                                  gridDelegate:
-                                                      SliverGridDelegateWithFixedCrossAxisCount(
-                                                    crossAxisCount:
-                                                        settings.gridColumns,
-                                                    crossAxisSpacing: 2,
-                                                    mainAxisSpacing: 2,
-                                                  ),
-                                                  itemCount: pageItems.length,
-                                                  itemBuilder: (_, i) {
-                                                    final item = pageItems[i];
-                                                    return MediaGridItem(
-                                                      key: ValueKey(item.id),
-                                                      item: item,
-                                                      gridColumns:
-                                                          settings.gridColumns,
-                                                      isSelected: _selected
-                                                          .contains(item.id),
-                                                      isSelecting: _selecting,
-                                                      showBadges:
-                                                          settings.showBadges,
-                                                      onTap: () {
-                                                        if (_selecting) {
-                                                          _toggleSelect(
-                                                              item.id);
-                                                          return;
-                                                        }
-                                                        if (pageItems.every(
-                                                            (e) =>
-                                                                !e.isVideo)) {
-                                                          Navigator.of(context)
-                                                              .openImage(
-                                                                  pageItems, i);
-                                                        } else {
-                                                          Navigator.of(context)
-                                                              .openVideo(
-                                                                  pageItems, i);
-                                                        }
-                                                      },
-                                                      onLongPress: () {
-                                                        if (!_selecting) {
-                                                          _startSelect(item.id);
-                                                        } else {
-                                                          _toggleSelect(
-                                                              item.id);
-                                                        }
-                                                      },
-                                                    );
+                                                  scrollController:
+                                                      _scrollControllers[tab]!,
+                                                  idAt: (i) => pageItems[i].id,
+                                                  isSelected: (id) =>
+                                                      _selected.contains(id),
+                                                  onRangeSelectionChanged:
+                                                      (ids, select) {
+                                                    setState(() {
+                                                      if (select) {
+                                                        _selected.addAll(ids);
+                                                        _selecting = true;
+                                                      } else {
+                                                        _selected
+                                                            .removeAll(ids);
+                                                      }
+                                                    });
                                                   },
+                                                  child: GridView.builder(
+                                                    key: PageStorageKey(
+                                                      'album_${widget.albumName}_${_selectedSubfolder ?? 'all'}_${tab.name}',
+                                                    ),
+                                                    controller:
+                                                        _scrollControllers[tab],
+                                                    physics: _isPinching
+                                                        ? const NeverScrollableScrollPhysics()
+                                                        : const AlwaysScrollableScrollPhysics(),
+                                                    cacheExtent: 350.0,
+                                                    addAutomaticKeepAlives:
+                                                        false,
+                                                    padding:
+                                                        const EdgeInsets.all(2),
+                                                    gridDelegate:
+                                                        SliverGridDelegateWithFixedCrossAxisCount(
+                                                      crossAxisCount:
+                                                          settings.gridColumns,
+                                                      crossAxisSpacing: 2,
+                                                      mainAxisSpacing: 2,
+                                                    ),
+                                                    itemCount: pageItems.length,
+                                                    itemBuilder: (_, i) {
+                                                      final item = pageItems[i];
+                                                      return MediaGridItem(
+                                                        key: ValueKey(item.id),
+                                                        item: item,
+                                                        gridColumns: settings
+                                                            .gridColumns,
+                                                        isSelected: _selected
+                                                            .contains(item.id),
+                                                        isSelecting: _selecting,
+                                                        showBadges:
+                                                            settings.showBadges,
+                                                        onTap: () {
+                                                          if (_selecting) {
+                                                            _toggleSelect(
+                                                                item.id);
+                                                            return;
+                                                          }
+                                                          if (pageItems.every(
+                                                              (e) =>
+                                                                  !e.isVideo)) {
+                                                            Navigator.of(
+                                                                    context)
+                                                                .openImage(
+                                                                    pageItems,
+                                                                    i);
+                                                          } else {
+                                                            Navigator.of(
+                                                                    context)
+                                                                .openVideo(
+                                                                    pageItems,
+                                                                    i);
+                                                          }
+                                                        },
+                                                        onLongPress: () {
+                                                          if (!_selecting) {
+                                                            _startSelect(
+                                                                item.id);
+                                                          } else {
+                                                            _toggleSelect(
+                                                                item.id);
+                                                          }
+                                                        },
+                                                      );
+                                                    },
+                                                  ),
                                                 ),
                                               ),
-                                            ),
                                             ),
                                     ),
                                   ),

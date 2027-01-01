@@ -42,8 +42,10 @@ import 'package:phantek_gallery/features/player/presentation/image_viewer_screen
 import 'package:phantek_gallery/features/player/presentation/video_player_screen.dart'
     show
         VideoPlayerScreen,
+        canRevealVideoSurface,
         resolveEffectiveVideoSize,
         computeNormalizedVideoLayoutSize,
+        needsPlatformViewForStride,
         resolveAutoPlayAfterInit;
 import 'package:phantek_gallery/features/settings/presentation/settings_screen.dart';
 import 'package:phantek_gallery/features/settings/presentation/widgets/developer_about_card.dart';
@@ -1642,8 +1644,7 @@ void main() {
       expect(computeAlignmentX(2, 3), 1.0); // Videos
     });
 
-    testWidgets(
-        'ThemeHeaderBackground adapts to all AppThemeMode options',
+    testWidgets('ThemeHeaderBackground adapts to all AppThemeMode options',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
       await SettingsService.init();
@@ -3222,6 +3223,146 @@ void main() {
     });
 
     test(
+        'needsPlatformViewForStride flags 720x960 and stride-padded resolutions while keeping 1080p/4K on textureView',
+        () {
+      expect(needsPlatformViewForStride(360, 480), isTrue);
+      expect(needsPlatformViewForStride(540, 720), isTrue);
+      expect(needsPlatformViewForStride(720, 960), isTrue);
+      expect(needsPlatformViewForStride(720, 1280), isTrue);
+      expect(needsPlatformViewForStride(1280, 720), isTrue);
+      expect(needsPlatformViewForStride(540, 960), isTrue);
+      expect(needsPlatformViewForStride(480, 854), isTrue);
+      expect(needsPlatformViewForStride(1080, 1920), isFalse);
+      expect(needsPlatformViewForStride(1920, 1080), isFalse);
+      expect(needsPlatformViewForStride(3840, 2160), isFalse);
+      expect(needsPlatformViewForStride(1024, 1024), isFalse);
+      expect(needsPlatformViewForStride(null, 960), isFalse);
+      expect(needsPlatformViewForStride(0, 960), isFalse);
+    });
+
+    test(
+        'canRevealVideoSurface blocks premature reveal while swiping or loading',
+        () {
+      expect(
+        canRevealVideoSurface(
+          hasPreparedForExit: false,
+          isDismissing: false,
+          isSwiping: false,
+          isSwipingHorizontal: false,
+          isSwipingPage: false,
+          routeReady: true,
+        ),
+        isTrue,
+      );
+      expect(
+        canRevealVideoSurface(
+          hasPreparedForExit: false,
+          isDismissing: false,
+          isSwiping: false,
+          isSwipingHorizontal: true,
+          isSwipingPage: true,
+          routeReady: true,
+        ),
+        isFalse,
+      );
+      expect(
+        canRevealVideoSurface(
+          hasPreparedForExit: false,
+          isDismissing: false,
+          isSwiping: false,
+          isSwipingHorizontal: false,
+          isSwipingPage: false,
+          routeReady: true,
+          isVideoLoading: true,
+        ),
+        isFalse,
+      );
+      expect(
+        canRevealVideoSurface(
+          hasPreparedForExit: false,
+          isDismissing: false,
+          isSwiping: false,
+          isSwipingHorizontal: false,
+          isSwipingPage: false,
+          routeReady: false,
+        ),
+        isFalse,
+      );
+      expect(
+        canRevealVideoSurface(
+          hasPreparedForExit: false,
+          isDismissing: false,
+          isSwiping: false,
+          isSwipingHorizontal: false,
+          isSwipingPage: false,
+          routeReady: true,
+          deferIdleSurface: true,
+        ),
+        isFalse,
+      );
+    });
+
+    testWidgets(
+        'VideoPlayerScreen switches pages on a single horizontal swipe between videos',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await SettingsService.init();
+
+      final videos = [
+        MediaItem(
+          id: 'vid_swipe_0',
+          path: '/mock/vid_0.mp4',
+          name: 'vid_0.mp4',
+          date: DateTime(2026, 6, 1, 10, 0),
+          size: 1024,
+          isVideo: true,
+          width: 720,
+          height: 960,
+        ),
+        MediaItem(
+          id: 'vid_swipe_1',
+          path: '/mock/vid_1.mp4',
+          name: 'vid_1.mp4',
+          date: DateTime(2026, 6, 2, 11, 0),
+          size: 1024,
+          isVideo: true,
+          width: 540,
+          height: 720,
+        ),
+      ];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: VideoPlayerScreen(
+              items: videos,
+              initialIndex: 0,
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final pageView = tester.widget<PageView>(find.byType(PageView));
+      expect(pageView.controller?.page?.round(), 0);
+
+      await tester.fling(find.byType(PageView), const Offset(-300, 0), 1200);
+      await tester.pumpAndSettle();
+      expect(pageView.controller?.page?.round(), 1);
+
+      // Overscroll at the end of the list, then immediately reverse back to start.
+      await tester.fling(find.byType(PageView), const Offset(-300, 0), 1200);
+      await tester.pumpAndSettle();
+      expect(pageView.controller?.page?.round(), 1);
+
+      await tester.fling(find.byType(PageView), const Offset(300, 0), 1200);
+      await tester.pumpAndSettle();
+      expect(pageView.controller?.page?.round(), 0);
+
+      await tester.pump(const Duration(milliseconds: 300));
+    });
+
+    test(
         'computeNormalizedVideoLayoutSize fits 720p/1080p/2K/4K within viewport preserving exact aspect ratio',
         () {
       const sizes = [
@@ -3474,7 +3615,9 @@ void main() {
 
       expect(find.byType(VideoPlayerScreen), findsOneWidget);
       expect(
-        tester.widget<VideoPlayerScreen>(find.byType(VideoPlayerScreen)).forceAutoPlay,
+        tester
+            .widget<VideoPlayerScreen>(find.byType(VideoPlayerScreen))
+            .forceAutoPlay,
         isTrue,
       );
 
@@ -3496,15 +3639,73 @@ void main() {
 
       const videoId = 'video_full_width_test';
       final tinyPng = Uint8List.fromList(const <int>[
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
-        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
-        0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
-        0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
-        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
-        0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
-        0x42, 0x60, 0x82,
+        0x89,
+        0x50,
+        0x4E,
+        0x47,
+        0x0D,
+        0x0A,
+        0x1A,
+        0x0A,
+        0x00,
+        0x00,
+        0x00,
+        0x0D,
+        0x49,
+        0x48,
+        0x44,
+        0x52,
+        0x00,
+        0x00,
+        0x00,
+        0x01,
+        0x00,
+        0x00,
+        0x00,
+        0x01,
+        0x08,
+        0x06,
+        0x00,
+        0x00,
+        0x00,
+        0x1F,
+        0x15,
+        0xC4,
+        0x89,
+        0x00,
+        0x00,
+        0x00,
+        0x0A,
+        0x49,
+        0x44,
+        0x41,
+        0x54,
+        0x78,
+        0x9C,
+        0x63,
+        0x00,
+        0x01,
+        0x00,
+        0x00,
+        0x05,
+        0x00,
+        0x01,
+        0x0D,
+        0x0A,
+        0x2D,
+        0xB4,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x49,
+        0x45,
+        0x4E,
+        0x44,
+        0xAE,
+        0x42,
+        0x60,
+        0x82,
       ]);
 
       await tester.runAsync(() async {
@@ -3578,10 +3779,12 @@ void main() {
 
       final playIconFinder = find.byIcon(Icons.play_circle_fill_rounded);
       expect(playIconFinder, findsOneWidget);
-      final playGestureFinder = find.ancestor(
-        of: playIconFinder,
-        matching: find.byType(GestureDetector),
-      ).first;
+      final playGestureFinder = find
+          .ancestor(
+            of: playIconFinder,
+            matching: find.byType(GestureDetector),
+          )
+          .first;
       final playButtonSize = tester.getSize(playGestureFinder);
       expect(playButtonSize.width, closeTo(72.0, 0.5));
       expect(playButtonSize.height, closeTo(72.0, 0.5));
@@ -3908,15 +4111,73 @@ void main() {
       final frameCalls = <Map<dynamic, dynamic>>[];
       // Minimal valid 1x1 transparent PNG
       final dummyPng = Uint8List.fromList([
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
-        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
-        0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
-        0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
-        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
-        0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
-        0x42, 0x60, 0x82,
+        0x89,
+        0x50,
+        0x4E,
+        0x47,
+        0x0D,
+        0x0A,
+        0x1A,
+        0x0A,
+        0x00,
+        0x00,
+        0x00,
+        0x0D,
+        0x49,
+        0x48,
+        0x44,
+        0x52,
+        0x00,
+        0x00,
+        0x00,
+        0x01,
+        0x00,
+        0x00,
+        0x00,
+        0x01,
+        0x08,
+        0x06,
+        0x00,
+        0x00,
+        0x00,
+        0x1F,
+        0x15,
+        0xC4,
+        0x89,
+        0x00,
+        0x00,
+        0x00,
+        0x0A,
+        0x49,
+        0x44,
+        0x41,
+        0x54,
+        0x78,
+        0x9C,
+        0x63,
+        0x00,
+        0x01,
+        0x00,
+        0x00,
+        0x05,
+        0x00,
+        0x01,
+        0x0D,
+        0x0A,
+        0x2D,
+        0xB4,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x49,
+        0x45,
+        0x4E,
+        0x44,
+        0xAE,
+        0x42,
+        0x60,
+        0x82,
       ]);
 
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -4075,8 +4336,8 @@ void main() {
       await tester.tap(find.text('Photos'));
       await tester.pump();
       expect(tester.widget<PageView>(pageViewFinder).controller?.page, 1.0);
-      expect(
-          tester.widget<FilterSortBar>(barFinder).isDirectTabTransition, isTrue);
+      expect(tester.widget<FilterSortBar>(barFinder).isDirectTabTransition,
+          isTrue);
 
       final gesture = await tester.startGesture(const Offset(200, 400));
       await gesture.moveBy(const Offset(40, 0));
@@ -4125,8 +4386,8 @@ void main() {
       expect(tester.widget<PageView>(pageViewFinder).controller?.page, 1.0);
       expect(tester.widget<FilterSortBar>(barFinder).currentFilter,
           FilterOption.photosOnly);
-      expect(
-          tester.widget<FilterSortBar>(barFinder).isDirectTabTransition, isTrue);
+      expect(tester.widget<FilterSortBar>(barFinder).isDirectTabTransition,
+          isTrue);
 
       await tester.pump(const Duration(milliseconds: 350));
       expect(tester.widget<FilterSortBar>(barFinder).isDirectTabTransition,
@@ -4138,8 +4399,8 @@ void main() {
       expect(tester.widget<PageView>(pageViewFinder).controller?.page, 2.0);
       expect(tester.widget<FilterSortBar>(barFinder).currentFilter,
           FilterOption.videosOnly);
-      expect(
-          tester.widget<FilterSortBar>(barFinder).isDirectTabTransition, isTrue);
+      expect(tester.widget<FilterSortBar>(barFinder).isDirectTabTransition,
+          isTrue);
 
       await tester.pump(const Duration(milliseconds: 350));
       expect(tester.widget<FilterSortBar>(barFinder).isDirectTabTransition,
@@ -4151,8 +4412,8 @@ void main() {
       expect(tester.widget<PageView>(pageViewFinder).controller?.page, 0.0);
       expect(tester.widget<FilterSortBar>(barFinder).currentFilter,
           FilterOption.all);
-      expect(
-          tester.widget<FilterSortBar>(barFinder).isDirectTabTransition, isTrue);
+      expect(tester.widget<FilterSortBar>(barFinder).isDirectTabTransition,
+          isTrue);
 
       await tester.pump(const Duration(milliseconds: 350));
       expect(tester.widget<FilterSortBar>(barFinder).isDirectTabTransition,
@@ -4162,8 +4423,8 @@ void main() {
       await tester.drag(pageViewFinder, const Offset(-500, 0));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      expect(tester.widget<PageView>(pageViewFinder).controller?.page?.round(),
-          1);
+      expect(
+          tester.widget<PageView>(pageViewFinder).controller?.page?.round(), 1);
       expect(tester.widget<FilterSortBar>(barFinder).currentFilter,
           FilterOption.photosOnly);
 
@@ -4171,8 +4432,8 @@ void main() {
       await tester.drag(pageViewFinder, const Offset(-500, 0));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      expect(tester.widget<PageView>(pageViewFinder).controller?.page?.round(),
-          2);
+      expect(
+          tester.widget<PageView>(pageViewFinder).controller?.page?.round(), 2);
       expect(tester.widget<FilterSortBar>(barFinder).currentFilter,
           FilterOption.videosOnly);
 
@@ -4180,8 +4441,8 @@ void main() {
       await tester.drag(pageViewFinder, const Offset(500, 0));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      expect(tester.widget<PageView>(pageViewFinder).controller?.page?.round(),
-          1);
+      expect(
+          tester.widget<PageView>(pageViewFinder).controller?.page?.round(), 1);
       expect(tester.widget<FilterSortBar>(barFinder).currentFilter,
           FilterOption.photosOnly);
     });
@@ -4482,23 +4743,23 @@ void main() {
       SliverChildBuilderDelegate continuousDelegate =
           continuousGrid.childrenDelegate as SliverChildBuilderDelegate;
       expect(
-        continuousDelegate.findChildIndexCallback!(
-            const ValueKey<String>('c_item_1')),
+        continuousDelegate
+            .findChildIndexCallback!(const ValueKey<String>('c_item_1')),
         0,
       );
       expect(
-        continuousDelegate.findChildIndexCallback!(
-            const ValueKey<String>('c_item_2')),
+        continuousDelegate
+            .findChildIndexCallback!(const ValueKey<String>('c_item_2')),
         1,
       );
       expect(
-        continuousDelegate.findChildIndexCallback!(
-            const ValueKey<String>('c_item_3')),
+        continuousDelegate
+            .findChildIndexCallback!(const ValueKey<String>('c_item_3')),
         2,
       );
       expect(
-        continuousDelegate.findChildIndexCallback!(
-            const ValueKey<String>('missing')),
+        continuousDelegate
+            .findChildIndexCallback!(const ValueKey<String>('missing')),
         isNull,
       );
 
@@ -4536,23 +4797,23 @@ void main() {
       continuousDelegate =
           continuousGrid.childrenDelegate as SliverChildBuilderDelegate;
       expect(
-        continuousDelegate.findChildIndexCallback!(
-            const ValueKey<String>('c_item_3')),
+        continuousDelegate
+            .findChildIndexCallback!(const ValueKey<String>('c_item_3')),
         0,
       );
       expect(
-        continuousDelegate.findChildIndexCallback!(
-            const ValueKey<String>('c_item_1')),
+        continuousDelegate
+            .findChildIndexCallback!(const ValueKey<String>('c_item_1')),
         1,
       );
       expect(
-        continuousDelegate.findChildIndexCallback!(
-            const ValueKey<String>('c_item_4')),
+        continuousDelegate
+            .findChildIndexCallback!(const ValueKey<String>('c_item_4')),
         2,
       );
       expect(
-        continuousDelegate.findChildIndexCallback!(
-            const ValueKey<String>('c_item_2')),
+        continuousDelegate
+            .findChildIndexCallback!(const ValueKey<String>('c_item_2')),
         isNull,
       );
 
@@ -4627,28 +4888,28 @@ void main() {
       var timelineDelegate =
           timelineList.childrenDelegate as SliverChildBuilderDelegate;
       expect(
-        timelineDelegate.findChildIndexCallback!(
-            const ValueKey<String>('h:Today')),
+        timelineDelegate
+            .findChildIndexCallback!(const ValueKey<String>('h:Today')),
         0,
       );
       expect(
-        timelineDelegate.findChildIndexCallback!(
-            const ValueKey<String>('r:g_today_1')),
+        timelineDelegate
+            .findChildIndexCallback!(const ValueKey<String>('r:g_today_1')),
         1,
       );
       expect(
-        timelineDelegate.findChildIndexCallback!(
-            const ValueKey<String>('h:Yesterday')),
+        timelineDelegate
+            .findChildIndexCallback!(const ValueKey<String>('h:Yesterday')),
         2,
       );
       expect(
-        timelineDelegate.findChildIndexCallback!(
-            const ValueKey<String>('r:g_yest_1')),
+        timelineDelegate
+            .findChildIndexCallback!(const ValueKey<String>('r:g_yest_1')),
         3,
       );
       expect(
-        timelineDelegate.findChildIndexCallback!(
-            const ValueKey<String>('missing')),
+        timelineDelegate
+            .findChildIndexCallback!(const ValueKey<String>('missing')),
         isNull,
       );
 
@@ -4695,33 +4956,33 @@ void main() {
           timelineList.childrenDelegate as SliverChildBuilderDelegate;
 
       expect(
-        timelineDelegate.findChildIndexCallback!(
-            const ValueKey<String>('h:Today')),
+        timelineDelegate
+            .findChildIndexCallback!(const ValueKey<String>('h:Today')),
         0,
       );
       expect(
-        timelineDelegate.findChildIndexCallback!(
-            const ValueKey<String>('r:g_today_2')),
+        timelineDelegate
+            .findChildIndexCallback!(const ValueKey<String>('r:g_today_2')),
         1,
       );
       expect(
-        timelineDelegate.findChildIndexCallback!(
-            const ValueKey<String>('r:g_today_1')),
+        timelineDelegate
+            .findChildIndexCallback!(const ValueKey<String>('r:g_today_1')),
         isNull,
       );
       expect(
-        timelineDelegate.findChildIndexCallback!(
-            const ValueKey<String>('h:Yesterday')),
+        timelineDelegate
+            .findChildIndexCallback!(const ValueKey<String>('h:Yesterday')),
         2,
       );
       expect(
-        timelineDelegate.findChildIndexCallback!(
-            const ValueKey<String>('r:g_yest_2')),
+        timelineDelegate
+            .findChildIndexCallback!(const ValueKey<String>('r:g_yest_2')),
         3,
       );
       expect(
-        timelineDelegate.findChildIndexCallback!(
-            const ValueKey<String>('r:g_yest_1')),
+        timelineDelegate
+            .findChildIndexCallback!(const ValueKey<String>('r:g_yest_1')),
         isNull,
       );
     });
@@ -4809,8 +5070,12 @@ void main() {
         subtitle: 'Verify identity',
       );
       expect(fail, isFalse);
-      expect(calls.map((c) => c.method).toList(),
-          ['canAuthenticate', 'canAuthenticate', 'authenticate', 'authenticate']);
+      expect(calls.map((c) => c.method).toList(), [
+        'canAuthenticate',
+        'canAuthenticate',
+        'authenticate',
+        'authenticate'
+      ]);
     });
 
     testWidgets(
@@ -4922,9 +5187,11 @@ void main() {
       await ThumbnailService.instance.clearAll();
       final dir = await ThumbnailService.instance.getCacheDirectory();
 
-      final thumbFile = File('${dir.path}${Platform.pathSeparator}thumb_test1.bin');
+      final thumbFile =
+          File('${dir.path}${Platform.pathSeparator}thumb_test1.bin');
       final hrFile = File('${dir.path}${Platform.pathSeparator}hr_test2.bin');
-      final prevFile = File('${dir.path}${Platform.pathSeparator}prev_test3.bin');
+      final prevFile =
+          File('${dir.path}${Platform.pathSeparator}prev_test3.bin');
       final psdFile =
           File('${dir.path}${Platform.pathSeparator}psd_prev_test4.bin');
 
@@ -5005,7 +5272,8 @@ void main() {
       for (var i = 0; i < 20; i++) {
         await tester.pump();
         if (find.textContaining('7.0 KB').evaluate().isNotEmpty) break;
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)));
       }
       await tester.pumpAndSettle();
 
@@ -5176,7 +5444,8 @@ void main() {
       await tester.pump(const Duration(seconds: 3, milliseconds: 250));
     });
 
-    testWidgets('GalleryScreen and AlbumDetailScreen render with FastScrollHandle',
+    testWidgets(
+        'GalleryScreen and AlbumDetailScreen render with FastScrollHandle',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
       await SettingsService.init();
@@ -5505,7 +5774,8 @@ void main() {
       await tester.pump();
       expect(find.byType(MediaGridItem), findsNWidgets(1));
 
-      await tester.tap(find.byKey(const ValueKey('album_search_cancel_button')));
+      await tester
+          .tap(find.byKey(const ValueKey('album_search_cancel_button')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const ValueKey('album_search_field')), findsNothing);
@@ -5680,19 +5950,20 @@ void main() {
       expect(find.byType(MediaGridItem), findsNWidgets(2));
     });
 
-    test('MediaUtils.isHiddenPath handles normal, dot-prefixed, and relative paths',
+    test(
+        'MediaUtils.isHiddenPath handles normal, dot-prefixed, and relative paths',
         () {
       expect(MediaUtils.isHiddenPath('/storage/emulated/0/DCIM/photo.jpg'),
           isFalse);
-      expect(MediaUtils.isHiddenPath(r'C:\Users\test\Pictures\pic.png'),
-          isFalse);
+      expect(
+          MediaUtils.isHiddenPath(r'C:\Users\test\Pictures\pic.png'), isFalse);
       expect(MediaUtils.isHiddenPath('./relative/photo.jpg'), isFalse);
       expect(MediaUtils.isHiddenPath(r'.\relative\photo.jpg'), isFalse);
       expect(MediaUtils.isHiddenPath('.'), isFalse);
 
       expect(MediaUtils.isHiddenPath('/storage/0/.hidden/photo.jpg'), isTrue);
-      expect(MediaUtils.isHiddenPath(r'C:\media\.thumbnails\thumb.jpg'),
-          isTrue);
+      expect(
+          MediaUtils.isHiddenPath(r'C:\media\.thumbnails\thumb.jpg'), isTrue);
       expect(MediaUtils.isHiddenPath('.nomedia'), isTrue);
       expect(MediaUtils.isHiddenPath('/storage/0/DCIM/.nomedia'), isTrue);
     });

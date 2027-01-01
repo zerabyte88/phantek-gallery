@@ -142,16 +142,6 @@ final mediaListProvider =
     AsyncNotifierProvider<MediaListNotifier, List<MediaItem>>(
         MediaListNotifier.new);
 
-final filteredMediaProvider = Provider<AsyncValue<List<MediaItem>>>((ref) {
-  final raw = ref.watch(mediaListProvider);
-  final settings = ref.watch(settingsNotifierProvider);
-  return raw.whenData((items) => applyFiltersAndSort(
-        items,
-        sort: settings.defaultSort,
-        filter: settings.defaultFilter,
-      ));
-});
-
 List<MediaItem> applyFiltersAndSort(
   List<MediaItem> items, {
   required SortOption sort,
@@ -179,13 +169,11 @@ List<MediaItem> applyFiltersAndSort(
     SortOption.sizeDesc => [...result]
       ..sort((a, b) => b.size.compareTo(a.size)),
     SortOption.sizeAsc => [...result]..sort((a, b) => a.size.compareTo(b.size)),
-    SortOption.albumAZ => [...result]
-      ..sort((a, b) {
+    SortOption.albumAZ => [...result]..sort((a, b) {
         final c = naturalCompare(a.albumName, b.albumName);
         return c != 0 ? c : naturalCompare(a.name, b.name);
       }),
-    SortOption.albumZA => [...result]
-      ..sort((a, b) {
+    SortOption.albumZA => [...result]..sort((a, b) {
         final c = naturalCompare(b.albumName, a.albumName);
         return c != 0 ? c : naturalCompare(a.name, b.name);
       }),

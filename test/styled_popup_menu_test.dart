@@ -110,7 +110,8 @@ void main() {
     expect(
       menuRect.width,
       lessThan(180),
-      reason: 'Menu should hug compact labels instead of stretching to maxWidth',
+      reason:
+          'Menu should hug compact labels instead of stretching to maxWidth',
     );
 
     // Destructive action is tinted redAccent.
@@ -256,6 +257,7 @@ void main() {
     expect(find.text('Favorite'), findsOneWidget);
     expect(find.text('Share'), findsOneWidget);
     expect(find.text('Rename'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
     expect(find.text('Delete'), findsOneWidget);
 
     // Close menu and dispose tree cleanly.
@@ -325,6 +327,7 @@ void main() {
     expect(find.textContaining('Speed'), findsOneWidget);
     expect(find.text('Loop: Off'), findsOneWidget);
     expect(find.text('Rename'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
 
     await tester.tapAt(const Offset(10, 10));
     await tester.pump();

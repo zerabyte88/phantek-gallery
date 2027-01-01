@@ -840,13 +840,6 @@ class PsdService {
     }
   }
 
-  @visibleForTesting
-  Future<Map<int, Uint8List>> extractLayerThumbnails(
-    String filePath, {
-    int maxThumbDim = 56,
-  }) =>
-      getLayerThumbnails(filePath, maxThumbDim: maxThumbDim);
-
   String? _psdCacheFileName(
     String filePath, {
     Set<int>? hiddenLayerIndices,
@@ -982,8 +975,7 @@ class PsdService {
       hiddenLayerIndices: hiddenLayerIndices,
       maxDimension: maxDimension,
     );
-    final inFlightKey =
-        cacheFileName != null ? 'render:$cacheFileName' : null;
+    final inFlightKey = cacheFileName != null ? 'render:$cacheFileName' : null;
     if (inFlightKey != null) {
       final existing = _renderInFlight[inFlightKey];
       if (existing != null) return existing;
@@ -1189,8 +1181,7 @@ class PsdService {
         hiddenLayerIndices: savedHidden,
         maxDimension: maxDimension,
       );
-      final inFlightKey =
-          cacheFileName != null ? 'load:$cacheFileName' : null;
+      final inFlightKey = cacheFileName != null ? 'load:$cacheFileName' : null;
       if (inFlightKey != null) {
         final existing = _renderInFlight[inFlightKey];
         if (existing != null) return await existing;
@@ -1312,8 +1303,7 @@ class PsdService {
   /// Clears both in-memory PSD caches and persisted PSD preview files on disk.
   Future<void> clearCache() async {
     clearMemoryCache();
-    ThumbnailService.instance
-        .unregisterDiskCacheFileNamesByPrefix('psd_prev_');
+    ThumbnailService.instance.unregisterDiskCacheFileNamesByPrefix('psd_prev_');
     try {
       final dir = await ThumbnailService.instance.getCacheDirectory();
       if (await dir.exists()) {

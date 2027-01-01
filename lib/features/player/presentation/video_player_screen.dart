@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
 import 'package:photo_manager/photo_manager.dart';
+import '../../../app/router.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/enums/video_double_tap_action.dart';
 import '../../../core/models/media_item.dart';
@@ -118,9 +119,19 @@ Size resolveEffectiveVideoSize(Size rawSize, int rotationCorrection) {
       rawSize.height <= 0) {
     return const Size(16, 9);
   }
-  // VideoPlayerValue.size from Media3 VideoSize is already display-oriented;
-  // swapping on rotationCorrection double-swaps portrait videos on Impeller ImageReader.
+  // Media3 VideoSize is already display-oriented; swapping double-rotates portrait videos.
   return rawSize;
+}
+
+/// True when 64px hardware stride alignment adds >= 2% uncropped padding on ImageReader.
+@visibleForTesting
+bool needsPlatformViewForStride(int? width, int? height) {
+  if (width == null || height == null || width <= 0 || height <= 0) {
+    return false;
+  }
+  final padW = (64 - (width % 64)) % 64;
+  final padH = (64 - (height % 64)) % 64;
+  return (padW / (width + padW)) >= 0.02 || (padH / (height + padH)) >= 0.02;
 }
 
 @visibleForTesting
@@ -168,6 +179,39 @@ bool resolveAutoPlayAfterInit({
       !isSlideshowPlaying && !startSlideshow && settingAutoPlayVideo;
   final transitionDone = routeTransitionComplete || routeAnimationCompleted;
   return capturedAutoPlay || (transitionDone && shouldPlay);
+}
+
+ImageProvider? _resolveVideoThumbProvider(String id) {
+  final highResMem = ThumbnailService.instance.getMemoryHighResThumbnail(id);
+  if (highResMem != null) return MemoryImage(highResMem);
+  final highResDisk = ThumbnailService.instance.getCachedHighResFile(id);
+  if (highResDisk != null) return FileImage(highResDisk);
+  final mem = ThumbnailService.instance.getMemoryThumbnail(id);
+  if (mem != null) return MemoryImage(mem);
+  final disk = ThumbnailService.instance.getCachedFile(id);
+  if (disk != null) return FileImage(disk);
+  return null;
+}
+
+@visibleForTesting
+bool canRevealVideoSurface({
+  required bool hasPreparedForExit,
+  required bool isDismissing,
+  required bool isSwiping,
+  required bool isSwipingHorizontal,
+  required bool isSwipingPage,
+  required bool routeReady,
+  bool isVideoLoading = false,
+  bool deferIdleSurface = false,
+}) {
+  return !hasPreparedForExit &&
+      !isDismissing &&
+      !isSwiping &&
+      !isSwipingHorizontal &&
+      !isSwipingPage &&
+      !isVideoLoading &&
+      !deferIdleSurface &&
+      routeReady;
 }
 
 class VideoPlayerScreen extends ConsumerStatefulWidget {
@@ -234,10 +278,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
   late final TransformationController _transformationController;
   late int _current;
   bool _showControls = true;
-  bool _isFullscreen = false;
   bool _isLooping = false;
   double _playbackSpeed = 1.0;
-  // Drag offset notifier avoids rebuilding the player hierarchy.
   final ValueNotifier<Offset> _dragNotifier = ValueNotifier(Offset.zero);
   final ValueNotifier<bool> _isDraggingDown = ValueNotifier(false);
   final ValueNotifier<bool> _isDismissing = ValueNotifier(false);
@@ -248,9 +290,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
   VelocityTracker _vt = VelocityTracker.withKind(PointerDeviceKind.touch);
   double? _startDragY;
   double? _startDragX;
+  bool _startedInBottomControls = false;
   TapDownDetails? _doubleTapDetails;
   bool _isSwiping = false;
   final ValueNotifier<bool> _videoSurfaceVisible = ValueNotifier(false);
+  final ValueNotifier<bool> _platformViewCoverVisible = ValueNotifier(false);
+  Timer? _platformViewCoverTimer;
+  bool _activeControllerUsesPlatformView = false;
   final ValueNotifier<bool> _isSwipingPage = ValueNotifier(false);
   int _videoLoadGeneration = 0;
   int _errorRetryCount = 0;
@@ -262,6 +308,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
   final Map<String, GlobalKey> _viewerKeys = {};
   GlobalKey _viewerKeyFor(String id) =>
       _viewerKeys.putIfAbsent(id, GlobalKey.new);
+  final Map<String, GlobalKey> _thumbKeys = {};
+  GlobalKey _thumbKeyFor(String id) =>
+      _thumbKeys.putIfAbsent(id, GlobalKey.new);
   AnimationController? _zoomAnimController;
   bool _hasStartedPlaying = false;
   bool _hasPreparedForExit = false;
@@ -523,17 +572,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         _isSlideshowPlaying = false;
         _showControls = true;
       });
-      if (!_isFullscreen) {
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-        SystemChrome.setSystemUIOverlayStyle(
-          const SystemUiOverlayStyle(
-            statusBarColor: Colors.transparent,
-            statusBarIconBrightness: Brightness.light,
-            systemNavigationBarColor: Colors.transparent,
-            systemNavigationBarIconBrightness: Brightness.light,
-          ),
-        );
-      }
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      SystemChrome.setSystemUIOverlayStyle(
+        const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.light,
+          systemNavigationBarColor: Colors.transparent,
+          systemNavigationBarIconBrightness: Brightness.light,
+        ),
+      );
     }
     if (!mounted) return;
     final settings = ref.read(settingsNotifierProvider);
@@ -642,6 +689,44 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     }
   }
 
+  void _setVideoSurfaceVisible(bool visible, {bool allowDuringLoad = false}) {
+    if (visible) {
+      final routeReady = _routeTransitionComplete ||
+          _routeAnimation == null ||
+          _routeAnimation?.isCompleted == true;
+      final deferIdleSurface =
+          !_hasStartedPlaying && !_userHasScrubbed && !_isPlaying;
+      if (!canRevealVideoSurface(
+        hasPreparedForExit: _hasPreparedForExit,
+        isDismissing: _isDismissing.value,
+        isSwiping: _isSwiping,
+        isSwipingHorizontal: _isSwipingHorizontal,
+        isSwipingPage: _isSwipingPage.value,
+        routeReady: routeReady,
+        isVideoLoading: allowDuringLoad ? false : _isVideoLoading,
+        deferIdleSurface: deferIdleSurface,
+      )) {
+        return;
+      }
+    }
+    if (_videoSurfaceVisible.value == visible) return;
+    _platformViewCoverTimer?.cancel();
+    _platformViewCoverTimer = null;
+    if (visible && _activeControllerUsesPlatformView) {
+      // Mask empty black frames while SurfaceView attaches and renders frame 1.
+      _platformViewCoverVisible.value = true;
+      _videoSurfaceVisible.value = true;
+      _platformViewCoverTimer = Timer(const Duration(milliseconds: 100), () {
+        if (mounted) {
+          _platformViewCoverVisible.value = false;
+        }
+      });
+    } else {
+      _platformViewCoverVisible.value = false;
+      _videoSurfaceVisible.value = visible;
+    }
+  }
+
   void _prepareForExit({bool fromDispose = false}) {
     if (_hasPreparedForExit) return;
     if (_videos.isNotEmpty &&
@@ -657,7 +742,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     _slideshowTimer = null;
     _isSlideshowPlaying = false;
     _isDismissing.value = true;
-    _videoSurfaceVisible.value = false;
+    _setVideoSurfaceVisible(false);
     _isPlayingNotifier.value = false;
     _pendingManualPlay = false;
     if (!fromDispose && _videos.isNotEmpty && _current < _videos.length) {
@@ -665,6 +750,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     }
     final controllerToDispose = _controller;
     _controller = null;
+    _activeControllerUsesPlatformView = false;
     _activeLoadedVideoPath = null;
     if (controllerToDispose != null) {
       controllerToDispose.removeListener(_onControllerUpdate);
@@ -682,7 +768,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
           !_hasPreparedForExit &&
           _controller != null &&
           _controller!.value.isInitialized) {
-        _videoSurfaceVisible.value = true;
+        _setVideoSurfaceVisible(true);
       }
       _startPlaybackAfterTransition();
     } else if (status == AnimationStatus.reverse) {
@@ -774,13 +860,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
       _pendingResumePosition = null;
     }
     if (!mounted || _hasPreparedForExit || _controller != ctrl) return;
-    _videoSurfaceVisible.value = true;
     await ctrl.play();
     if (!mounted || _hasPreparedForExit || _controller != ctrl) return;
     _isPlayingNotifier.value = true;
     if (!_hasStartedPlaying) {
       setState(() => _hasStartedPlaying = true);
     }
+    _setVideoSurfaceVisible(true);
   }
 
   void _setDrag(Offset o) {
@@ -932,26 +1018,19 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
           final item = _videos[target];
           if (_precachedMediaPaths.contains(item.path)) continue;
           if (item.isVideo) {
-            if (offset.abs() != 1) continue;
-            final mem = ThumbnailService.instance.getMemoryThumbnail(item.id);
-            if (mem != null && mounted) {
+            final provider = _resolveVideoThumbProvider(item.id);
+            if (provider != null && mounted) {
               _precachedMediaPaths.add(item.path);
-              precacheImage(MemoryImage(mem), context);
-            } else {
-              final file = ThumbnailService.instance.getCachedFile(item.id);
-              if (file != null && mounted) {
-                _precachedMediaPaths.add(item.path);
-                precacheImage(FileImage(file), context);
-              } else if (!activeVideoInitializing) {
-                _precachedMediaPaths.add(item.path);
-                ThumbnailService.instance
-                    .getThumbnail(item.id, filePath: item.path, isVideo: true)
-                    .then((bytes) {
-                  if (bytes != null && mounted) {
-                    precacheImage(MemoryImage(bytes), context);
-                  }
-                });
-              }
+              precacheImage(provider, context);
+            } else if (offset.abs() == 1 && !activeVideoInitializing) {
+              _precachedMediaPaths.add(item.path);
+              ThumbnailService.instance
+                  .getThumbnail(item.id, filePath: item.path, isVideo: true)
+                  .then((bytes) {
+                if (bytes != null && mounted) {
+                  precacheImage(MemoryImage(bytes), context);
+                }
+              });
             }
           } else {
             _precachedMediaPaths.add(item.path);
@@ -974,7 +1053,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
 
   Future<void> _initPlayer() async {
     final currentItem = _videos[_current];
-    _videoSurfaceVisible.value = false;
+    _setVideoSurfaceVisible(false);
     if (currentItem.isVideo) {
       final currentPath = currentItem.path;
       final settings = ref.read(settingsNotifierProvider);
@@ -1028,9 +1107,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
 
       final oldController = _controller;
       _controller = null;
+      _activeControllerUsesPlatformView = false;
       if (oldController != null) {
         oldController.removeListener(_onControllerUpdate);
-        _videoSurfaceVisible.value = false;
+        _setVideoSurfaceVisible(false);
       }
       if ((oldController != null || effectiveStart != null) &&
           mounted &&
@@ -1077,14 +1157,26 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         }
       }
 
-      // Stage 1: Primary textureView with file path.
+      final activeItem = (_videos.isNotEmpty && _current < _videos.length)
+          ? _videos[_current]
+          : null;
+      final preferPlatformView = Platform.isAndroid &&
+          needsPlatformViewForStride(activeItem?.width, activeItem?.height);
+      final primaryViewType = preferPlatformView
+          ? VideoViewType.platformView
+          : VideoViewType.textureView;
+      final fallbackViewType = preferPlatformView
+          ? VideoViewType.textureView
+          : VideoViewType.platformView;
+      var usedPlatformView = preferPlatformView;
+
       VideoPlayerController? newController = await tryInitCandidate(
         () => VideoPlayerController.file(
           File(path),
-          viewType: VideoViewType.textureView,
+          viewType: primaryViewType,
           videoPlayerOptions: playerOptions,
         ),
-        'Stage 1 (textureView file)',
+        'Stage 1 (${primaryViewType.name} file)',
       );
       if (!mounted ||
           generation != _videoLoadGeneration ||
@@ -1095,7 +1187,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         return;
       }
 
-      // Stage 2: Retry textureView after allowing MediaCodec decoder release.
       if (newController == null) {
         await Future.delayed(const Duration(milliseconds: 150));
         if (!mounted ||
@@ -1106,10 +1197,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         newController = await tryInitCandidate(
           () => VideoPlayerController.file(
             File(path),
-            viewType: VideoViewType.textureView,
+            viewType: primaryViewType,
             videoPlayerOptions: playerOptions,
           ),
-          'Stage 2 (textureView retry)',
+          'Stage 2 (${primaryViewType.name} retry)',
         );
         if (!mounted ||
             generation != _videoLoadGeneration ||
@@ -1121,7 +1212,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         }
       }
 
-      // Stage 3: Android MediaStore contentUri fallback when numeric asset id exists.
       if (newController == null &&
           Platform.isAndroid &&
           _current < _videos.length &&
@@ -1138,10 +1228,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         newController = await tryInitCandidate(
           () => VideoPlayerController.contentUri(
             contentUri,
-            viewType: VideoViewType.textureView,
+            viewType: primaryViewType,
             videoPlayerOptions: playerOptions,
           ),
-          'Stage 3 (textureView contentUri)',
+          'Stage 3 (${primaryViewType.name} contentUri)',
         );
         if (!mounted ||
             generation != _videoLoadGeneration ||
@@ -1153,7 +1243,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         }
       }
 
-      // Stage 4: platformView fallback for devices rejecting textureView surfaces.
       if (newController == null) {
         await Future.delayed(const Duration(milliseconds: 100));
         if (!mounted ||
@@ -1164,11 +1253,14 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         newController = await tryInitCandidate(
           () => VideoPlayerController.file(
             File(path),
-            viewType: VideoViewType.platformView,
+            viewType: fallbackViewType,
             videoPlayerOptions: playerOptions,
           ),
-          'Stage 4 (platformView file)',
+          'Stage 4 (${fallbackViewType.name} file)',
         );
+        if (newController != null) {
+          usedPlatformView = fallbackViewType == VideoViewType.platformView;
+        }
         if (!mounted ||
             generation != _videoLoadGeneration ||
             _hasPreparedForExit) {
@@ -1183,7 +1275,40 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         return;
       }
 
+      // Upgrade to platformView if MediaStore lacked dimensions and ExoPlayer reports stride padding.
+      if (!usedPlatformView && Platform.isAndroid) {
+        final decoded = newController.value.size;
+        if (needsPlatformViewForStride(
+          decoded.width.round(),
+          decoded.height.round(),
+        )) {
+          final pvController = await tryInitCandidate(
+            () => VideoPlayerController.file(
+              File(path),
+              viewType: VideoViewType.platformView,
+              videoPlayerOptions: playerOptions,
+            ),
+            'Stride upgrade (platformView file)',
+          );
+          if (!mounted ||
+              generation != _videoLoadGeneration ||
+              _hasPreparedForExit) {
+            if (pvController != null) {
+              _enqueueControllerDisposal(pvController);
+            }
+            _enqueueControllerDisposal(newController);
+            return;
+          }
+          if (pvController != null) {
+            _enqueueControllerDisposal(newController);
+            newController = pvController;
+            usedPlatformView = true;
+          }
+        }
+      }
+
       _controller = newController;
+      _activeControllerUsesPlatformView = usedPlatformView;
       _activeLoadedVideoPath = path;
       newController.addListener(_onControllerUpdate);
 
@@ -1256,11 +1381,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                 settingAutoPlayVideo: liveSettings.autoPlayVideo,
               ));
 
-      if (shouldStartNow) {
+      if (shouldStartNow &&
+          !_isSwiping &&
+          !_isSwipingHorizontal &&
+          !_isSwipingPage.value) {
         _pendingManualPlay = false;
         _pendingResumePosition = null;
         _routeTransitionComplete = true;
-        _videoSurfaceVisible.value = true;
         await newController.play();
         if (!mounted ||
             generation != _videoLoadGeneration ||
@@ -1269,10 +1396,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         }
         _hasStartedPlaying = true;
         _isPlayingNotifier.value = true;
+        _setVideoSurfaceVisible(true, allowDuringLoad: true);
       } else if (_routeTransitionComplete ||
           _routeAnimation == null ||
           _routeAnimation?.isCompleted == true) {
-        _videoSurfaceVisible.value = true;
+        _setVideoSurfaceVisible(true, allowDuringLoad: true);
       }
 
       _precacheAdjacentVideos(_current);
@@ -1316,10 +1444,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
       return;
     }
 
-    if (val.isInitialized &&
-        _routeTransitionComplete &&
-        !_videoSurfaceVisible.value) {
-      _videoSurfaceVisible.value = true;
+    if (val.isInitialized && !_videoSurfaceVisible.value) {
+      _setVideoSurfaceVisible(true);
     }
 
     final isPlaying = val.isPlaying;
@@ -1333,7 +1459,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         _current < _videos.length &&
         _videos[_current].isVideo) {
       if (!_videoSurfaceVisible.value) {
-        _videoSurfaceVisible.value = true;
+        _setVideoSurfaceVisible(true);
       }
       if (!_hasStartedPlaying) {
         setState(() {
@@ -1366,7 +1492,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
           _videos[_current].isVideo &&
           _routeTransitionComplete) {
         if (!_videoSurfaceVisible.value) {
-          _videoSurfaceVisible.value = true;
+          _setVideoSurfaceVisible(true);
         }
         final now = DateTime.now();
         if (_lastPositionSaveTime == null ||
@@ -1446,8 +1572,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     final nextItem = _videos[index];
     final prevController = _controller;
     _controller = null;
+    _activeControllerUsesPlatformView = false;
     _isPlayingNotifier.value = false;
-    _videoSurfaceVisible.value = false;
+    _setVideoSurfaceVisible(false);
     setState(() {
       _current = index;
       _hasStartedPlaying = false;
@@ -1459,7 +1586,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     }
 
     if (nextItem.isVideo) {
-      // Debounce native player initialization for fluid swipes.
       _videoLoadDebounce = Timer(const Duration(milliseconds: 250), () async {
         if (!mounted ||
             _hasPreparedForExit ||
@@ -1492,17 +1618,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
       _precacheAdjacentVideos(_current);
       if (_isSlideshowPlaying && mounted) {
         _scheduleNextSlideshowStep();
-      }
-    }
-
-    if (_isFullscreen && !_isSlideshowPlaying) {
-      if (_isCurrentVideoPortrait()) {
-        SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-      } else {
-        SystemChrome.setPreferredOrientations([
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ]);
       }
     }
   }
@@ -1557,6 +1672,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     }
     _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
     _videoLoadDebounce?.cancel();
+    _platformViewCoverTimer?.cancel();
     _activeLoadedVideoPath = null;
     ScreenKeeperService.setKeepScreenOn(false);
     if (_didSetMaxBrightness) {
@@ -1568,13 +1684,17 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     _isDraggingDown.dispose();
     _isDismissing.dispose();
     _videoSurfaceVisible.dispose();
+    _platformViewCoverVisible.dispose();
     _isSwipingPage.dispose();
     _dragNotifier.dispose();
     _feedbackToastNotifier.dispose();
     _transformationController.dispose();
     _isPlayingNotifier.dispose();
     _pageController.dispose();
-    _exitFullscreen(fromDispose: true);
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
@@ -1636,65 +1756,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
       return item.width! / item.height!;
     }
     return null;
-  }
-
-  void _enterFullscreen() {
-    if (_isVideoZoomed || !_transformationController.value.isIdentity()) {
-      _zoomAnimController?.stop();
-      _transformationController.value = Matrix4.identity();
-      _isVideoZoomed = false;
-    }
-    if (_isCurrentVideoPortrait()) {
-      SystemChrome.setPreferredOrientations([
-        DeviceOrientation.portraitUp,
-        DeviceOrientation.portraitDown,
-      ]);
-    } else {
-      SystemChrome.setPreferredOrientations([
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
-    }
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    setState(() => _isFullscreen = true);
-  }
-
-  void _exitFullscreen({bool fromDispose = false}) {
-    if (_isVideoZoomed || !_transformationController.value.isIdentity()) {
-      _zoomAnimController?.stop();
-      _transformationController.value = Matrix4.identity();
-      _isVideoZoomed = false;
-    }
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.portraitDown,
-    ]);
-    if (_showControls) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      SystemChrome.setSystemUIOverlayStyle(
-        const SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: Brightness.light,
-          systemNavigationBarColor: Colors.transparent,
-          systemNavigationBarIconBrightness: Brightness.light,
-        ),
-      );
-    } else {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    }
-    if (!fromDispose && mounted) {
-      setState(() => _isFullscreen = false);
-    } else {
-      _isFullscreen = false;
-    }
-  }
-
-  void _toggleFullscreen() {
-    if (_isFullscreen) {
-      _exitFullscreen();
-    } else {
-      _enterFullscreen();
-    }
   }
 
   void _toggleOrientation() {
@@ -2025,36 +2086,16 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
       fit: StackFit.expand,
       alignment: Alignment.center,
       children: [
-        if (index == _current)
-          ValueListenableBuilder<bool>(
-            valueListenable: _videoSurfaceVisible,
-            builder: (context, surfaceVisible, child) => Offstage(
-              offstage:
-                  surfaceVisible && (_controller?.value.isInitialized ?? false),
-              child: child,
-            ),
-            child: _VideoThumbnailPage(
-              item: item,
-              fit: shouldCrop ? BoxFit.cover : BoxFit.contain,
-              isSwiping: _isSwipingPage,
-              enableHighRes: false,
-            ),
-          )
-        else
-          _VideoThumbnailPage(
-            item: item,
-            fit: shouldCrop ? BoxFit.cover : BoxFit.contain,
-            isSwiping: _isSwipingPage,
-            enableHighRes: false,
-          ),
+        _VideoThumbnailPage(
+          key: _thumbKeyFor(item.id),
+          item: item,
+          fit: shouldCrop ? BoxFit.cover : BoxFit.contain,
+        ),
         if (index == _current && _controller != null)
           ValueListenableBuilder<bool>(
             valueListenable: _videoSurfaceVisible,
-            builder: (context, visible, _) => AnimatedOpacity(
-              duration: const Duration(milliseconds: 120),
-              curve: Curves.easeOut,
-              opacity: visible ? 1.0 : 0.0,
-              child: IgnorePointer(
+            builder: (context, visible, _) {
+              final playerChild = IgnorePointer(
                 ignoring: !visible,
                 child: SizedBox.expand(
                   child: LayoutBuilder(
@@ -2092,8 +2133,41 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                     },
                   ),
                 ),
-              ),
-            ),
+              );
+              if (_activeControllerUsesPlatformView) {
+                return Offstage(
+                  offstage: !visible,
+                  child: playerChild,
+                );
+              }
+              return AnimatedOpacity(
+                duration: const Duration(milliseconds: 120),
+                curve: Curves.easeOut,
+                opacity: visible ? 1.0 : 0.0,
+                child: playerChild,
+              );
+            },
+          ),
+        if (index == _current &&
+            _controller != null &&
+            _activeControllerUsesPlatformView)
+          ValueListenableBuilder<bool>(
+            valueListenable: _platformViewCoverVisible,
+            builder: (context, coverVisible, _) {
+              if (!coverVisible) return const SizedBox.shrink();
+              final provider = _resolveVideoThumbProvider(item.id);
+              if (provider == null) return const SizedBox.shrink();
+              return IgnorePointer(
+                child: SizedBox.expand(
+                  child: Image(
+                    image: provider,
+                    fit: shouldCrop ? BoxFit.cover : BoxFit.contain,
+                    gaplessPlayback: true,
+                    filterQuality: FilterQuality.medium,
+                  ),
+                ),
+              );
+            },
           ),
       ],
     );
@@ -2295,6 +2369,28 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     }
   }
 
+  Future<void> _openSettings() async {
+    _stopSlideshow();
+    if (_isPlaying) {
+      await _controller?.pause();
+    }
+    if (_activeControllerUsesPlatformView) {
+      _setVideoSurfaceVisible(false);
+    }
+    if (!mounted) return;
+    await Navigator.of(context).openSettings();
+    if (!mounted || _hasPreparedForExit) return;
+    final updated = ref.read(settingsNotifierProvider);
+    ScreenKeeperService.setKeepScreenOn(updated.keepScreenOn);
+    if (updated.maxBrightnessOnMedia != _didSetMaxBrightness) {
+      _didSetMaxBrightness = updated.maxBrightnessOnMedia;
+      ScreenKeeperService.setMaxBrightness(_didSetMaxBrightness);
+    }
+    if (_controller != null && _controller!.value.isInitialized) {
+      _setVideoSurfaceVisible(true);
+    }
+  }
+
   Future<void> _moveCopyCurrentItem() async {
     final item = _videos[_current];
     _controller?.pause();
@@ -2493,7 +2589,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     final item = _videos[_current];
 
     return PopScope(
-      canPop: !_isFullscreen,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
           if (_pageController.hasClients && _pageController.page != null) {
@@ -2502,8 +2597,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
             _current = snapped;
           }
           _prepareForExit();
-        } else if (_isFullscreen) {
-          _exitFullscreen();
         }
       },
       child: Scaffold(
@@ -2536,7 +2629,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
             Listener(
               onPointerDown: (e) {
                 _activePointers.add(e.pointer);
-                _settle.stop(); // grab a returning video mid-flight
+                _settle.stop();
                 _zoomAnimController?.stop();
                 _isSwipingHorizontal = false;
                 if (_activePointers.length == 1) {
@@ -2559,9 +2652,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                 final inBottomControlsArea = _showControls &&
                     (e.position.dy > screenHeight - bottomThreshold);
                 if (_activePointers.length >= 2 || _isCurrentlyVideoZoomed) {
-                  // Instantly lock PageView swiping and abort pull-to-dismiss on multi-touch, pinch, or zoom
                   _isMultiTouch = true;
                   _isPinching = true;
+                  _startedInBottomControls = false;
                   _startDragY = null;
                   _startDragX = null;
                   if (_dragNotifier.value != Offset.zero) {
@@ -2569,28 +2662,19 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                   }
                   return;
                 }
-                if (inBottomControlsArea || _isScrubbing) {
+                if (_isScrubbing) {
+                  _startedInBottomControls = true;
                   _startDragY = null;
                   _startDragX = null;
                   return;
                 }
-                if (_pageController.hasClients &&
-                    _pageController.page != null) {
-                  final snapped = _pageController.page!
-                      .round()
-                      .clamp(0, _videos.length - 1);
-                  if (_current != snapped) {
-                    _current = snapped;
-                  }
-                }
+                _startedInBottomControls = inBottomControlsArea;
                 _startDragY = e.position.dy;
                 _startDragX = e.position.dx;
                 _vt = VelocityTracker.withKind(e.kind);
                 _vt.addPosition(e.timeStamp, e.position);
               },
               onPointerMove: (e) {
-                // Detach the video surface on the first horizontal movement, before
-                // the PageView's own drag slop triggers ScrollStartNotification.
                 if (!_isCurrentlyVideoZoomed &&
                     !_isMultiTouch &&
                     !_isPinching &&
@@ -2603,9 +2687,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                   if (!_isSwipingHorizontal &&
                       _dragNotifier.value == Offset.zero) {
                     if (adx > 6 && adx > ady) {
-                      if (_videoSurfaceVisible.value) {
-                        _videoSurfaceVisible.value = false;
-                      }
+                      // Keep PlatformView mounted mid-gesture to avoid FlutterView.revertImageView() dropping swipes.
                       _isSwipingHorizontal = true;
                       _isSwipingPage.value = true;
                       return;
@@ -2613,12 +2695,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                   }
                 }
 
-                if (_isSwipingHorizontal || _isScrubbing) return;
+                if (_isSwipingHorizontal ||
+                    _isScrubbing ||
+                    _startedInBottomControls) {
+                  return;
+                }
 
-                // Keep pull-to-dismiss and page swiping completely locked whenever
-                // the video is zoomed above 1.0x, pinching, or multi-touching.
-                if (_isFullscreen ||
-                    _isCurrentlyVideoZoomed ||
+                if (_isCurrentlyVideoZoomed ||
                     _isPinching ||
                     _isMultiTouch ||
                     _activePointers.length >= 2 ||
@@ -2634,7 +2717,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                 final dy = e.position.dy - _startDragY!;
                 final dx = e.position.dx - _startDragX!;
                 final adx = dx.abs();
-                // Intentional vertical swipe deadzone: natural downward drag
                 if (_dragNotifier.value != Offset.zero ||
                     (dy > 18 && dy > adx * 1.5)) {
                   final dampedDx = dx * 0.45;
@@ -2653,14 +2735,14 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                   _isMultiTouch = false;
                   _isPinching = false;
                   _isSwipingHorizontal = false;
+                  _startedInBottomControls = false;
                   _startDragY = null;
                   _startDragX = null;
                   if (!_isSwiping) {
                     _isSwipingPage.value = false;
                   }
-                  // Restore video surface if not swiping and player is playing
                   if (!_isSwiping && _isPlaying) {
-                    _videoSurfaceVisible.value = true;
+                    _setVideoSurfaceVisible(true);
                   }
 
                   final d = _dragNotifier.value;
@@ -2693,6 +2775,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                   _isMultiTouch = false;
                   _isPinching = false;
                   _isSwipingHorizontal = false;
+                  _startedInBottomControls = false;
                   _startDragY = null;
                   _startDragX = null;
                   if (!_isSwiping) {
@@ -2715,22 +2798,20 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                     }
                     final next = !_showControls;
                     setState(() => _showControls = next);
-                    if (!_isFullscreen) {
-                      if (next) {
-                        SystemChrome.setEnabledSystemUIMode(
-                            SystemUiMode.edgeToEdge);
-                        SystemChrome.setSystemUIOverlayStyle(
-                          const SystemUiOverlayStyle(
-                            statusBarColor: Colors.transparent,
-                            statusBarIconBrightness: Brightness.light,
-                            systemNavigationBarColor: Colors.transparent,
-                            systemNavigationBarIconBrightness: Brightness.light,
-                          ),
-                        );
-                      } else {
-                        SystemChrome.setEnabledSystemUIMode(
-                            SystemUiMode.immersiveSticky);
-                      }
+                    if (next) {
+                      SystemChrome.setEnabledSystemUIMode(
+                          SystemUiMode.edgeToEdge);
+                      SystemChrome.setSystemUIOverlayStyle(
+                        const SystemUiOverlayStyle(
+                          statusBarColor: Colors.transparent,
+                          statusBarIconBrightness: Brightness.light,
+                          systemNavigationBarColor: Colors.transparent,
+                          systemNavigationBarIconBrightness: Brightness.light,
+                        ),
+                      );
+                    } else {
+                      SystemChrome.setEnabledSystemUIMode(
+                          SystemUiMode.immersiveSticky);
                     }
                   }
                 },
@@ -2788,129 +2869,140 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                                 child: child,
                               );
                             },
-                            child: PageView.builder(
-                              controller: _pageController,
-                              dragStartBehavior: DragStartBehavior.down,
-                              itemCount: _videos.length,
-                              onPageChanged: _onPageChanged,
-                              physics: (_isCurrentlyVideoZoomed ||
-                                      _isPinching ||
-                                      _isMultiTouch ||
-                                      _isScrubbing ||
-                                      _activePointers.length >= 2)
-                                  ? const NeverScrollableScrollPhysics()
-                                  : const PageScrollPhysics(),
-                              itemBuilder: (context, index) {
-                                final isCur = index == _current;
-                                return ListenableBuilder(
-                                  listenable: Listenable.merge(
-                                      [_isDraggingDown, _isDismissing]),
-                                  builder: (context, child) {
-                                    if ((_isDraggingDown.value ||
-                                            _isDismissing.value) &&
-                                        !isCur) {
-                                      return const SizedBox.shrink();
-                                    }
-                                    return child!;
-                                  },
-                                  child: RepaintBoundary(
-                                    child: ClipRect(
-                                      child: isCur
-                                          ? KeyedSubtree(
-                                              key: _viewerKeyFor(
-                                                  _videos[index].id),
-                                              child: InteractiveViewer(
-                                                key: ValueKey(
-                                                    'iv_${_videos[index].id}'),
-                                                transformationController:
-                                                    _transformationController,
-                                                minScale: 1.0,
-                                                maxScale: 8.0,
-                                                panEnabled:
-                                                    _isCurrentlyVideoZoomed,
-                                                scaleEnabled: true,
-                                                clipBehavior: Clip.hardEdge,
-                                                onInteractionStart: (details) {
-                                                  _zoomAnimController?.stop();
-                                                  if (details.pointerCount >=
-                                                      2) {
-                                                    _isPinching = true;
-                                                  }
-                                                },
-                                                onInteractionUpdate: (details) {
-                                                  final scale =
-                                                      _transformationController
-                                                          .value
-                                                          .getMaxScaleOnAxis();
-                                                  final isZoomed = scale > 1.05;
-                                                  if (isZoomed !=
-                                                      _isVideoZoomed) {
-                                                    _isVideoZoomed = isZoomed;
-                                                  }
-                                                },
-                                                onInteractionEnd: (details) {
-                                                  _isPinching = false;
-                                                  final scale =
-                                                      _transformationController
-                                                          .value
-                                                          .getMaxScaleOnAxis();
-                                                  if (scale <= 1.02) {
-                                                    _resetVideoZoom();
-                                                  } else {
-                                                    if (!_isVideoZoomed &&
-                                                        mounted) {
-                                                      setState(() {
-                                                        _isVideoZoomed = true;
-                                                      });
+                            child: NotificationListener<
+                                OverscrollIndicatorNotification>(
+                              onNotification: (overscroll) {
+                                overscroll.disallowIndicator();
+                                return true;
+                              },
+                              child: PageView.builder(
+                                controller: _pageController,
+                                dragStartBehavior: DragStartBehavior.down,
+                                itemCount: _videos.length,
+                                onPageChanged: _onPageChanged,
+                                physics: (_isCurrentlyVideoZoomed ||
+                                        _isPinching ||
+                                        _isMultiTouch ||
+                                        _isScrubbing ||
+                                        _activePointers.length >= 2)
+                                    ? const NeverScrollableScrollPhysics()
+                                    : const PageScrollPhysics(),
+                                itemBuilder: (context, index) {
+                                  final isCur = index == _current;
+                                  return ListenableBuilder(
+                                    listenable: Listenable.merge(
+                                        [_isDraggingDown, _isDismissing]),
+                                    builder: (context, child) {
+                                      if ((_isDraggingDown.value ||
+                                              _isDismissing.value) &&
+                                          !isCur) {
+                                        return const SizedBox.shrink();
+                                      }
+                                      return child!;
+                                    },
+                                    child: RepaintBoundary(
+                                      child: ClipRect(
+                                        child: isCur
+                                            ? KeyedSubtree(
+                                                key: _viewerKeyFor(
+                                                    _videos[index].id),
+                                                child: InteractiveViewer(
+                                                  key: ValueKey(
+                                                      'iv_${_videos[index].id}'),
+                                                  transformationController:
+                                                      _transformationController,
+                                                  minScale: 1.0,
+                                                  maxScale: 8.0,
+                                                  panEnabled:
+                                                      _isCurrentlyVideoZoomed,
+                                                  scaleEnabled: true,
+                                                  clipBehavior: Clip.hardEdge,
+                                                  onInteractionStart:
+                                                      (details) {
+                                                    _zoomAnimController?.stop();
+                                                    if (details.pointerCount >=
+                                                        2) {
+                                                      _isPinching = true;
                                                     }
-                                                  }
-                                                },
-                                                child: SizedBox.expand(
-                                                  child: Center(
-                                                    child: Hero(
-                                                      tag: _videos[index].id,
-                                                      flightShuttleBuilder: (
-                                                        flightContext,
-                                                        animation,
-                                                        flightDirection,
-                                                        fromHeroContext,
-                                                        toHeroContext,
-                                                      ) =>
-                                                          _buildHeroShuttle(
-                                                        animation: animation,
-                                                        flightDirection:
-                                                            flightDirection,
-                                                        item: _videos[index],
-                                                        psdFallbackBytes: _psdRenderedBytes[
-                                                                _videos[index]
-                                                                    .path] ??
-                                                            PsdService.instance
-                                                                .getCachedRenderedPreviewSync(
-                                                                    _videos[index]
-                                                                        .path),
-                                                        fallbackChild:
-                                                            flightDirection ==
-                                                                    HeroFlightDirection
-                                                                        .push
-                                                                ? toHeroContext
-                                                                    .widget
-                                                                : fromHeroContext
-                                                                    .widget,
+                                                  },
+                                                  onInteractionUpdate:
+                                                      (details) {
+                                                    final scale =
+                                                        _transformationController
+                                                            .value
+                                                            .getMaxScaleOnAxis();
+                                                    final isZoomed =
+                                                        scale > 1.05;
+                                                    if (isZoomed !=
+                                                        _isVideoZoomed) {
+                                                      _isVideoZoomed = isZoomed;
+                                                    }
+                                                  },
+                                                  onInteractionEnd: (details) {
+                                                    _isPinching = false;
+                                                    final scale =
+                                                        _transformationController
+                                                            .value
+                                                            .getMaxScaleOnAxis();
+                                                    if (scale <= 1.02) {
+                                                      _resetVideoZoom();
+                                                    } else {
+                                                      if (!_isVideoZoomed &&
+                                                          mounted) {
+                                                        setState(() {
+                                                          _isVideoZoomed = true;
+                                                        });
+                                                      }
+                                                    }
+                                                  },
+                                                  child: SizedBox.expand(
+                                                    child: Center(
+                                                      child: Hero(
+                                                        tag: _videos[index].id,
+                                                        flightShuttleBuilder: (
+                                                          flightContext,
+                                                          animation,
+                                                          flightDirection,
+                                                          fromHeroContext,
+                                                          toHeroContext,
+                                                        ) =>
+                                                            _buildHeroShuttle(
+                                                          animation: animation,
+                                                          flightDirection:
+                                                              flightDirection,
+                                                          item: _videos[index],
+                                                          psdFallbackBytes: _psdRenderedBytes[
+                                                                  _videos[index]
+                                                                      .path] ??
+                                                              PsdService
+                                                                  .instance
+                                                                  .getCachedRenderedPreviewSync(
+                                                                      _videos[index]
+                                                                          .path),
+                                                          fallbackChild:
+                                                              flightDirection ==
+                                                                      HeroFlightDirection
+                                                                          .push
+                                                                  ? toHeroContext
+                                                                      .widget
+                                                                  : fromHeroContext
+                                                                      .widget,
+                                                        ),
+                                                        child: _buildVideoPage(
+                                                            index),
                                                       ),
-                                                      child: _buildVideoPage(
-                                                          index),
                                                     ),
                                                   ),
                                                 ),
+                                              )
+                                            : Center(
+                                                child: _buildVideoPage(index),
                                               ),
-                                            )
-                                          : Center(
-                                              child: _buildVideoPage(index),
-                                            ),
+                                      ),
                                     ),
-                                  ),
-                                );
-                              },
+                                  );
+                                },
+                              ),
                             ),
                           ),
                         ),
@@ -3022,9 +3114,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                       },
                       child: Stack(
                         children: [
-                          // Center play button when paused (exact center of the screen)
-                          // In landscape: completely removed.
-                          // In portrait: only shown before the video has ever started playing.
                           if (MediaQuery.orientationOf(context) !=
                                   Orientation.landscape &&
                               !_hasStartedPlaying &&
@@ -3081,57 +3170,45 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                                 ),
                               ),
                             ),
-                          // Top bar
                           Positioned(
                             top: 0,
                             left: 0,
                             right: 0,
                             child: _TopBar(
                               item: item,
-                              currentIndex: _current,
-                              totalVideos: _videos.length,
                               isTrash: widget.isTrash,
-                              onRestore: _restoreItem,
                               onLayers: () => _openPsdLayerSheet(item),
                               psdHasHiddenLayers:
                                   _psdHiddenLayers[item.path]?.isNotEmpty ??
                                       false,
                               onBack: () {
-                                if (_isFullscreen) {
-                                  _exitFullscreen();
-                                } else {
-                                  if (_pageController.hasClients &&
-                                      _pageController.page != null) {
-                                    final snapped = _pageController.page!
-                                        .round()
-                                        .clamp(0, _videos.length - 1);
-                                    if (_current != snapped) {
-                                      _current = snapped;
-                                    }
-                                    _pageController.jumpToPage(_current);
+                                if (_pageController.hasClients &&
+                                    _pageController.page != null) {
+                                  final snapped = _pageController.page!
+                                      .round()
+                                      .clamp(0, _videos.length - 1);
+                                  if (_current != snapped) {
+                                    _current = snapped;
                                   }
-                                  _prepareForExit();
-                                  Navigator.of(context).pop();
+                                  _pageController.jumpToPage(_current);
                                 }
+                                _prepareForExit();
+                                Navigator.of(context).pop();
                               },
                               onInfo: () => showMediaInfoSheet(context, item,
                                   player: _controller),
-                              onDelete: _deleteItem,
                             ),
                           ),
-                          // Bottom controls
                           Positioned(
                             bottom: 0,
                             left: 0,
                             right: 0,
                             child: _BottomBar(
                               controller: _controller,
-                              videoSurfaceVisible: _videoSurfaceVisible,
                               item: item,
                               isVertical: _isCurrentVideoPortrait(),
                               isTrash: widget.isTrash,
                               onRestore: _restoreItem,
-                              isFullscreen: _isFullscreen,
                               isLooping: _isLooping,
                               playbackSpeed: _playbackSpeed,
                               isSlideshowPlaying: _isSlideshowPlaying,
@@ -3139,7 +3216,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                               onStopSlideshow: _stopSlideshow,
                               cropToFit: _cropToFit,
                               onToggleCropToFit: _toggleCropToFit,
-                              onToggleFullscreen: _toggleFullscreen,
                               onToggleLoop: _toggleLoop,
                               onSelectSpeed: _showPlaybackSpeedSheet,
                               onTogglePlayPause: _togglePlayPause,
@@ -3154,13 +3230,14 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                               onDelete: _deleteItem,
                               onRename: _renameCurrentItem,
                               onMoveCopy: _moveCopyCurrentItem,
+                              onOpenSettings: _openSettings,
                               onToggleOrientation: _toggleOrientation,
                               onScrubbingChanged: (scrubbing) {
                                 if (_isScrubbing != scrubbing) {
                                   setState(() => _isScrubbing = scrubbing);
                                   if (!scrubbing &&
                                       !_videoSurfaceVisible.value) {
-                                    _videoSurfaceVisible.value = true;
+                                    _setVideoSurfaceVisible(true);
                                   }
                                 }
                               },
@@ -3277,8 +3354,6 @@ class _FeedbackPillOverlayState extends State<_FeedbackPillOverlay>
     final isLandscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    // In landscape, bottom bar is ~76px; placing at bottomInset + 84px positions it right above seekbar/timestamp.
-    // In portrait, bottom bar is ~110px; placing at bottomInset + 120px positions it right above seekbar/timestamp.
     final bottomPos =
         isLandscape ? (bottomInset + 84.0) : (bottomInset + 120.0);
 
@@ -3349,160 +3424,53 @@ class _FeedbackPillOverlayState extends State<_FeedbackPillOverlay>
   }
 }
 
-class _VideoThumbnailPage extends StatefulWidget {
+class _VideoThumbnailPage extends StatelessWidget {
   const _VideoThumbnailPage({
+    super.key,
     required this.item,
     this.fit = BoxFit.contain,
-    this.isSwiping,
-    this.enableHighRes = false,
   });
+
   final MediaItem item;
   final BoxFit fit;
-  final ValueListenable<bool>? isSwiping;
-  final bool enableHighRes;
 
   @override
-  State<_VideoThumbnailPage> createState() => _VideoThumbnailPageState();
-}
-
-class _VideoThumbnailPageState extends State<_VideoThumbnailPage> {
-  Uint8List? _highResBytes;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.isSwiping?.addListener(_onSwipeChanged);
-    final cached =
-        ThumbnailService.instance.getMemoryHighResThumbnail(widget.item.id);
-    if (cached != null) {
-      _highResBytes = cached;
-    } else if (widget.enableHighRes) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _highResBytes == null) {
-          _loadHighRes();
-        }
-      });
-    }
-  }
-
-  void _onSwipeChanged() {
-    if (widget.enableHighRes &&
-        widget.isSwiping?.value == false &&
-        _highResBytes == null) {
-      _loadHighRes();
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _VideoThumbnailPage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.isSwiping != widget.isSwiping) {
-      oldWidget.isSwiping?.removeListener(_onSwipeChanged);
-      widget.isSwiping?.addListener(_onSwipeChanged);
-    }
-    if (oldWidget.item.id != widget.item.id ||
-        (!oldWidget.enableHighRes && widget.enableHighRes)) {
-      final cached =
-          ThumbnailService.instance.getMemoryHighResThumbnail(widget.item.id);
-      _highResBytes = cached;
-      if (cached == null && widget.enableHighRes) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _highResBytes == null) {
-            _loadHighRes();
-          }
-        });
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.isSwiping?.removeListener(_onSwipeChanged);
-    super.dispose();
-  }
-
-  void _loadHighRes() {
-    final cached =
-        ThumbnailService.instance.getMemoryHighResThumbnail(widget.item.id);
-    if (cached != null) {
-      if (mounted && _highResBytes != cached) {
-        setState(() {
-          _highResBytes = cached;
-        });
-      }
-      return;
-    }
-    ThumbnailService.instance
-        .getHighResVideoThumbnail(widget.item.id, filePath: widget.item.path)
-        .then((bytes) {
-      if (mounted && bytes != null) {
-        setState(() {
-          _highResBytes = bytes;
-        });
-      }
-    });
-  }
-
-  Widget _buildBaseThumbnail() {
-    final highResMem =
-        ThumbnailService.instance.getMemoryHighResThumbnail(widget.item.id);
-    if (highResMem != null) {
+  Widget build(BuildContext context) {
+    final provider = _resolveVideoThumbProvider(item.id);
+    if (provider != null) {
+      final fallbackMem = provider is FileImage
+          ? ThumbnailService.instance.getMemoryThumbnail(item.id)
+          : null;
       return SizedBox.expand(
-        child: Image.memory(
-          highResMem,
-          fit: widget.fit,
+        child: Image(
+          image: provider,
+          fit: fit,
           gaplessPlayback: true,
           filterQuality: FilterQuality.medium,
-        ),
-      );
-    }
-
-    final highResDisk =
-        ThumbnailService.instance.getCachedHighResFile(widget.item.id);
-    if (highResDisk != null) {
-      return SizedBox.expand(
-        child: Image.file(
-          highResDisk,
-          fit: widget.fit,
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.medium,
-        ),
-      );
-    }
-
-    final cached = ThumbnailService.instance.getMemoryThumbnail(widget.item.id);
-    if (cached != null) {
-      return SizedBox.expand(
-        child: Image.memory(
-          cached,
-          fit: widget.fit,
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.medium,
-        ),
-      );
-    }
-
-    final diskFile = ThumbnailService.instance.getCachedFile(widget.item.id);
-    if (diskFile != null) {
-      return SizedBox.expand(
-        child: Image.file(
-          diskFile,
-          fit: widget.fit,
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.medium,
+          frameBuilder: fallbackMem == null
+              ? null
+              : (context, child, frame, wasSynchronouslyLoaded) {
+                  if (wasSynchronouslyLoaded || frame != null) return child;
+                  return Image.memory(
+                    fallbackMem,
+                    fit: fit,
+                    gaplessPlayback: true,
+                    filterQuality: FilterQuality.medium,
+                  );
+                },
         ),
       );
     }
 
     return FutureBuilder<Uint8List?>(
-      future: ThumbnailService.instance.getThumbnail(widget.item.id,
-          filePath: widget.item.path, isVideo: true),
+      future: ThumbnailService.instance
+          .getThumbnail(item.id, filePath: item.path, isVideo: true),
       builder: (context, snapshot) {
         if (snapshot.data != null) {
           return SizedBox.expand(
             child: Image.memory(
               snapshot.data!,
-              fit: widget.fit,
+              fit: fit,
               gaplessPlayback: true,
               filterQuality: FilterQuality.medium,
             ),
@@ -3512,46 +3480,22 @@ class _VideoThumbnailPageState extends State<_VideoThumbnailPage> {
       },
     );
   }
-
-  @override
-  Widget build(BuildContext context) {
-    final hr = _highResBytes ??
-        ThumbnailService.instance.getMemoryHighResThumbnail(widget.item.id);
-    if (hr != null) {
-      return SizedBox.expand(
-        child: Image.memory(
-          hr,
-          fit: widget.fit,
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.medium,
-        ),
-      );
-    }
-    return _buildBaseThumbnail();
-  }
 }
 
 class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.item,
-    required this.currentIndex,
-    required this.totalVideos,
     required this.onBack,
     required this.onInfo,
-    required this.onDelete,
     this.isTrash = false,
-    this.onRestore,
     this.onLayers,
     this.psdHasHiddenLayers = false,
   });
+
   final MediaItem item;
-  final int currentIndex;
-  final int totalVideos;
   final VoidCallback onBack;
   final VoidCallback onInfo;
-  final VoidCallback onDelete;
   final bool isTrash;
-  final VoidCallback? onRestore;
   final VoidCallback? onLayers;
   final bool psdHasHiddenLayers;
 
@@ -3722,7 +3666,6 @@ class _SeekPreviewTooltip extends StatelessWidget {
             ],
           ),
         ),
-        // Downward pointing arrow caret toward seekbar thumb
         CustomPaint(
           size: const Size(12, 6),
           painter: _TooltipCaretPainter(
@@ -3768,13 +3711,10 @@ class _TooltipCaretPainter extends CustomPainter {
 class _BottomBar extends StatefulWidget {
   const _BottomBar({
     required this.controller,
-    this.videoSurfaceVisible,
     required this.item,
     required this.isVertical,
-    required this.isFullscreen,
     required this.isLooping,
     required this.playbackSpeed,
-    required this.onToggleFullscreen,
     required this.onToggleLoop,
     required this.onSelectSpeed,
     required this.onDelete,
@@ -3788,6 +3728,7 @@ class _BottomBar extends StatefulWidget {
     this.onRestore,
     this.onRename,
     this.onMoveCopy,
+    this.onOpenSettings,
     this.onScrubbingChanged,
     this.isSlideshowPlaying = false,
     this.onStartSlideshow,
@@ -3795,15 +3736,12 @@ class _BottomBar extends StatefulWidget {
   });
 
   final VideoPlayerController? controller;
-  final ValueNotifier<bool>? videoSurfaceVisible;
   final MediaItem item;
   final bool isVertical;
-  final bool isFullscreen;
   final bool isLooping;
   final double playbackSpeed;
   final bool cropToFit;
   final VoidCallback? onToggleCropToFit;
-  final VoidCallback onToggleFullscreen;
   final VoidCallback onToggleLoop;
   final VoidCallback onSelectSpeed;
   final VoidCallback onDelete;
@@ -3815,6 +3753,7 @@ class _BottomBar extends StatefulWidget {
   final VoidCallback? onRestore;
   final VoidCallback? onRename;
   final VoidCallback? onMoveCopy;
+  final VoidCallback? onOpenSettings;
   final ValueChanged<bool>? onScrubbingChanged;
   final bool isSlideshowPlaying;
   final VoidCallback? onStartSlideshow;
@@ -4112,10 +4051,6 @@ class _BottomBarState extends State<_BottomBar> {
     widget.controller?.seekTo(target);
     if (_wasPlayingBeforeDrag) {
       widget.controller?.play();
-      if (widget.videoSurfaceVisible != null &&
-          !widget.videoSurfaceVisible!.value) {
-        widget.videoSurfaceVisible!.value = true;
-      }
     }
     widget.onScrubbingChanged?.call(false);
     setState(() {
@@ -4330,6 +4265,8 @@ class _BottomBarState extends State<_BottomBar> {
                             widget.onRename?.call();
                           } else if (value == 'wallpaper') {
                             ShareService.setAsWallpaper(widget.item.path);
+                          } else if (value == 'settings') {
+                            widget.onOpenSettings?.call();
                           }
                         },
                         actions: [
@@ -4359,6 +4296,12 @@ class _BottomBarState extends State<_BottomBar> {
                             icon: Icons.wallpaper_outlined,
                             label: context.tr.setAsWallpaper,
                           ),
+                          if (widget.onOpenSettings != null)
+                            StyledMenuAction(
+                              value: 'settings',
+                              icon: Icons.settings_outlined,
+                              label: context.tr.settings,
+                            ),
                         ],
                         child: _ViewerActionButton(
                           icon: const Icon(Icons.more_vert,
@@ -4430,7 +4373,6 @@ class _BottomBarState extends State<_BottomBar> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // 1. Timestamp on the left (e.g. 00:04 / 00:14)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Text(
@@ -4442,7 +4384,6 @@ class _BottomBarState extends State<_BottomBar> {
                     ),
                   ),
                 ),
-                // 2. Compact seekbar slider with preview
                 _buildSeekbarWithPreview(
                   context,
                   frac: frac,
@@ -4454,13 +4395,11 @@ class _BottomBarState extends State<_BottomBar> {
             );
           },
         ),
-        // 3. Actions row: Play/Pause on the left, action icons on the right
         Padding(
           padding: const EdgeInsets.only(left: 8, right: 12, bottom: 4),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              // Play / Pause button
               ListenableBuilder(
                 listenable: widget.controller ?? ChangeNotifier(),
                 builder: (_, __) {
@@ -4480,11 +4419,9 @@ class _BottomBarState extends State<_BottomBar> {
                   );
                 },
               ),
-              // Action buttons on the right: Speed, Loop, Fullscreen, Rotate, More
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Speed
                   BouncyTap(
                     onTap: widget.onSelectSpeed,
                     child: Padding(
@@ -4511,7 +4448,6 @@ class _BottomBarState extends State<_BottomBar> {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  // Loop
                   BouncyTap(
                     onTap: widget.onToggleLoop,
                     child: Padding(
@@ -4529,7 +4465,6 @@ class _BottomBarState extends State<_BottomBar> {
                   ),
                   if (!widget.isVertical) ...[
                     const SizedBox(width: 4),
-                    // Crop to fit / Fit to screen toggle (Photo 3)
                     BouncyTap(
                       onTap: widget.onToggleCropToFit,
                       child: Padding(
@@ -4545,7 +4480,6 @@ class _BottomBarState extends State<_BottomBar> {
                     ),
                   ],
                   const SizedBox(width: 4),
-                  // Rotate (Photo 3 reference)
                   BouncyTap(
                     onTap: widget.onToggleOrientation,
                     child: const Padding(
@@ -4557,7 +4491,6 @@ class _BottomBarState extends State<_BottomBar> {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  // More (⋮)
                   Consumer(
                     builder: (context, ref, _) {
                       final isFav = !widget.isTrash &&
@@ -4596,6 +4529,8 @@ class _BottomBarState extends State<_BottomBar> {
                             widget.onMoveCopy?.call();
                           } else if (value == 'rename') {
                             widget.onRename?.call();
+                          } else if (value == 'settings') {
+                            widget.onOpenSettings?.call();
                           }
                         },
                         actions: widget.isTrash
@@ -4605,6 +4540,12 @@ class _BottomBarState extends State<_BottomBar> {
                                   icon: Icons.restore,
                                   label: context.tr.restore,
                                 ),
+                                if (widget.onOpenSettings != null)
+                                  StyledMenuAction(
+                                    value: 'settings',
+                                    icon: Icons.settings_outlined,
+                                    label: context.tr.settings,
+                                  ),
                                 StyledMenuAction(
                                   value: 'delete',
                                   icon: Icons.delete_forever,
@@ -4637,6 +4578,12 @@ class _BottomBarState extends State<_BottomBar> {
                                     value: 'rename',
                                     icon: Icons.edit_outlined,
                                     label: context.tr.rename,
+                                  ),
+                                if (widget.onOpenSettings != null)
+                                  StyledMenuAction(
+                                    value: 'settings',
+                                    icon: Icons.settings_outlined,
+                                    label: context.tr.settings,
                                   ),
                                 StyledMenuAction(
                                   value: 'delete',
@@ -4729,7 +4676,6 @@ class _BottomBarState extends State<_BottomBar> {
                   ),
                   const SizedBox(height: 2),
                 ],
-                // Seek bar with preview
                 _buildSeekbarWithPreview(
                   context,
                   frac: frac,
@@ -4804,7 +4750,6 @@ class _BottomBarState extends State<_BottomBar> {
             : Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
-                  // 1. Share
                   _ViewerActionButton(
                     icon: const Icon(Icons.share_outlined,
                         color: Colors.white, size: 22),
@@ -4812,7 +4757,6 @@ class _BottomBarState extends State<_BottomBar> {
                     onTap: () => ShareService.shareSingle(widget.item.path,
                         isVideo: true),
                   ),
-                  // 2. Favorite
                   Consumer(
                     builder: (context, ref, _) {
                       final isFav = ref.watch(
@@ -4845,7 +4789,6 @@ class _BottomBarState extends State<_BottomBar> {
                       );
                     },
                   ),
-                  // 3. Play / Pause
                   ListenableBuilder(
                     listenable: widget.controller ?? ChangeNotifier(),
                     builder: (_, __) {
@@ -4864,14 +4807,12 @@ class _BottomBarState extends State<_BottomBar> {
                       );
                     },
                   ),
-                  // 4. Delete
                   _ViewerActionButton(
                     icon: const Icon(Icons.delete_outline,
                         color: Colors.white, size: 22),
                     label: context.tr.delete,
                     onTap: widget.onDelete,
                   ),
-                  // 5. More (Popup menu)
                   StyledMoreMenuButton<String>(
                     tooltip: context.tr.moreOptions,
                     placement: StyledMenuPlacement.bottomBar,
@@ -4891,6 +4832,8 @@ class _BottomBarState extends State<_BottomBar> {
                         widget.onMoveCopy?.call();
                       } else if (value == 'rename') {
                         widget.onRename?.call();
+                      } else if (value == 'settings') {
+                        widget.onOpenSettings?.call();
                       }
                     },
                     actions: [
@@ -4929,6 +4872,12 @@ class _BottomBarState extends State<_BottomBar> {
                           value: 'rename',
                           icon: Icons.edit_outlined,
                           label: context.tr.rename,
+                        ),
+                      if (widget.onOpenSettings != null)
+                        StyledMenuAction(
+                          value: 'settings',
+                          icon: Icons.settings_outlined,
+                          label: context.tr.settings,
                         ),
                     ],
                     child: _ViewerActionButton(
@@ -5239,7 +5188,6 @@ class _ScrubberTrackPainter extends CustomPainter {
         isDragging ? (isLandscape ? 3.5 : 4.0) : (isLandscape ? 2.2 : 2.8);
     final rradius = Radius.circular(trackHeight / 2);
 
-    // 1. Inactive track (right / background)
     final inactivePaint = Paint()
       ..color = Colors.white30
       ..style = PaintingStyle.fill;
