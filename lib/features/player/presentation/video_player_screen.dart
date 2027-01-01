@@ -123,17 +123,6 @@ Size resolveEffectiveVideoSize(Size rawSize, int rotationCorrection) {
   return rawSize;
 }
 
-/// True when 64px hardware stride alignment adds >= 2% uncropped padding on ImageReader.
-@visibleForTesting
-bool needsPlatformViewForStride(int? width, int? height) {
-  if (width == null || height == null || width <= 0 || height <= 0) {
-    return false;
-  }
-  final padW = (64 - (width % 64)) % 64;
-  final padH = (64 - (height % 64)) % 64;
-  return (padW / (width + padW)) >= 0.02 || (padH / (height + padH)) >= 0.02;
-}
-
 @visibleForTesting
 Size computeNormalizedVideoLayoutSize({
   required Size effectiveSize,
@@ -294,9 +283,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
   TapDownDetails? _doubleTapDetails;
   bool _isSwiping = false;
   final ValueNotifier<bool> _videoSurfaceVisible = ValueNotifier(false);
-  final ValueNotifier<bool> _platformViewCoverVisible = ValueNotifier(false);
-  Timer? _platformViewCoverTimer;
-  bool _activeControllerUsesPlatformView = false;
   final ValueNotifier<bool> _isSwipingPage = ValueNotifier(false);
   int _videoLoadGeneration = 0;
   int _errorRetryCount = 0;
@@ -710,21 +696,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
       }
     }
     if (_videoSurfaceVisible.value == visible) return;
-    _platformViewCoverTimer?.cancel();
-    _platformViewCoverTimer = null;
-    if (visible && _activeControllerUsesPlatformView) {
-      // Mask empty black frames while SurfaceView attaches and renders frame 1.
-      _platformViewCoverVisible.value = true;
-      _videoSurfaceVisible.value = true;
-      _platformViewCoverTimer = Timer(const Duration(milliseconds: 100), () {
-        if (mounted) {
-          _platformViewCoverVisible.value = false;
-        }
-      });
-    } else {
-      _platformViewCoverVisible.value = false;
-      _videoSurfaceVisible.value = visible;
-    }
+    _videoSurfaceVisible.value = visible;
   }
 
   void _prepareForExit({bool fromDispose = false}) {
@@ -750,7 +722,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     }
     final controllerToDispose = _controller;
     _controller = null;
-    _activeControllerUsesPlatformView = false;
     _activeLoadedVideoPath = null;
     if (controllerToDispose != null) {
       controllerToDispose.removeListener(_onControllerUpdate);
@@ -1107,7 +1078,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
 
       final oldController = _controller;
       _controller = null;
-      _activeControllerUsesPlatformView = false;
       if (oldController != null) {
         oldController.removeListener(_onControllerUpdate);
         _setVideoSurfaceVisible(false);
@@ -1157,26 +1127,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         }
       }
 
-      final activeItem = (_videos.isNotEmpty && _current < _videos.length)
-          ? _videos[_current]
-          : null;
-      final preferPlatformView = Platform.isAndroid &&
-          needsPlatformViewForStride(activeItem?.width, activeItem?.height);
-      final primaryViewType = preferPlatformView
-          ? VideoViewType.platformView
-          : VideoViewType.textureView;
-      final fallbackViewType = preferPlatformView
-          ? VideoViewType.textureView
-          : VideoViewType.platformView;
-      var usedPlatformView = preferPlatformView;
-
       VideoPlayerController? newController = await tryInitCandidate(
         () => VideoPlayerController.file(
           File(path),
-          viewType: primaryViewType,
+          viewType: VideoViewType.textureView,
           videoPlayerOptions: playerOptions,
         ),
-        'Stage 1 (${primaryViewType.name} file)',
+        'Stage 1 (textureView file)',
       );
       if (!mounted ||
           generation != _videoLoadGeneration ||
@@ -1197,10 +1154,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         newController = await tryInitCandidate(
           () => VideoPlayerController.file(
             File(path),
-            viewType: primaryViewType,
+            viewType: VideoViewType.textureView,
             videoPlayerOptions: playerOptions,
           ),
-          'Stage 2 (${primaryViewType.name} retry)',
+          'Stage 2 (textureView retry)',
         );
         if (!mounted ||
             generation != _videoLoadGeneration ||
@@ -1228,10 +1185,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         newController = await tryInitCandidate(
           () => VideoPlayerController.contentUri(
             contentUri,
-            viewType: primaryViewType,
+            viewType: VideoViewType.textureView,
             videoPlayerOptions: playerOptions,
           ),
-          'Stage 3 (${primaryViewType.name} contentUri)',
+          'Stage 3 (textureView contentUri)',
         );
         if (!mounted ||
             generation != _videoLoadGeneration ||
@@ -1253,14 +1210,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         newController = await tryInitCandidate(
           () => VideoPlayerController.file(
             File(path),
-            viewType: fallbackViewType,
+            viewType: VideoViewType.platformView,
             videoPlayerOptions: playerOptions,
           ),
-          'Stage 4 (${fallbackViewType.name} file)',
+          'Stage 4 (platformView file)',
         );
-        if (newController != null) {
-          usedPlatformView = fallbackViewType == VideoViewType.platformView;
-        }
         if (!mounted ||
             generation != _videoLoadGeneration ||
             _hasPreparedForExit) {
@@ -1275,40 +1229,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
         return;
       }
 
-      // Upgrade to platformView if MediaStore lacked dimensions and ExoPlayer reports stride padding.
-      if (!usedPlatformView && Platform.isAndroid) {
-        final decoded = newController.value.size;
-        if (needsPlatformViewForStride(
-          decoded.width.round(),
-          decoded.height.round(),
-        )) {
-          final pvController = await tryInitCandidate(
-            () => VideoPlayerController.file(
-              File(path),
-              viewType: VideoViewType.platformView,
-              videoPlayerOptions: playerOptions,
-            ),
-            'Stride upgrade (platformView file)',
-          );
-          if (!mounted ||
-              generation != _videoLoadGeneration ||
-              _hasPreparedForExit) {
-            if (pvController != null) {
-              _enqueueControllerDisposal(pvController);
-            }
-            _enqueueControllerDisposal(newController);
-            return;
-          }
-          if (pvController != null) {
-            _enqueueControllerDisposal(newController);
-            newController = pvController;
-            usedPlatformView = true;
-          }
-        }
-      }
-
       _controller = newController;
-      _activeControllerUsesPlatformView = usedPlatformView;
       _activeLoadedVideoPath = path;
       newController.addListener(_onControllerUpdate);
 
@@ -1572,7 +1493,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     final nextItem = _videos[index];
     final prevController = _controller;
     _controller = null;
-    _activeControllerUsesPlatformView = false;
     _isPlayingNotifier.value = false;
     _setVideoSurfaceVisible(false);
     setState(() {
@@ -1672,7 +1592,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     }
     _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
     _videoLoadDebounce?.cancel();
-    _platformViewCoverTimer?.cancel();
     _activeLoadedVideoPath = null;
     ScreenKeeperService.setKeepScreenOn(false);
     if (_didSetMaxBrightness) {
@@ -1684,7 +1603,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     _isDraggingDown.dispose();
     _isDismissing.dispose();
     _videoSurfaceVisible.dispose();
-    _platformViewCoverVisible.dispose();
     _isSwipingPage.dispose();
     _dragNotifier.dispose();
     _feedbackToastNotifier.dispose();
@@ -2134,38 +2052,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                   ),
                 ),
               );
-              if (_activeControllerUsesPlatformView) {
-                return Offstage(
-                  offstage: !visible,
-                  child: playerChild,
-                );
-              }
               return AnimatedOpacity(
                 duration: const Duration(milliseconds: 120),
                 curve: Curves.easeOut,
                 opacity: visible ? 1.0 : 0.0,
                 child: playerChild,
-              );
-            },
-          ),
-        if (index == _current &&
-            _controller != null &&
-            _activeControllerUsesPlatformView)
-          ValueListenableBuilder<bool>(
-            valueListenable: _platformViewCoverVisible,
-            builder: (context, coverVisible, _) {
-              if (!coverVisible) return const SizedBox.shrink();
-              final provider = _resolveVideoThumbProvider(item.id);
-              if (provider == null) return const SizedBox.shrink();
-              return IgnorePointer(
-                child: SizedBox.expand(
-                  child: Image(
-                    image: provider,
-                    fit: shouldCrop ? BoxFit.cover : BoxFit.contain,
-                    gaplessPlayback: true,
-                    filterQuality: FilterQuality.medium,
-                  ),
-                ),
               );
             },
           ),
@@ -2374,9 +2265,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     if (_isPlaying) {
       await _controller?.pause();
     }
-    if (_activeControllerUsesPlatformView) {
-      _setVideoSurfaceVisible(false);
-    }
     if (!mounted) return;
     await Navigator.of(context).openSettings();
     if (!mounted || _hasPreparedForExit) return;
@@ -2385,9 +2273,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
     if (updated.maxBrightnessOnMedia != _didSetMaxBrightness) {
       _didSetMaxBrightness = updated.maxBrightnessOnMedia;
       ScreenKeeperService.setMaxBrightness(_didSetMaxBrightness);
-    }
-    if (_controller != null && _controller!.value.isInitialized) {
-      _setVideoSurfaceVisible(true);
     }
   }
 
@@ -2687,7 +2572,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                   if (!_isSwipingHorizontal &&
                       _dragNotifier.value == Offset.zero) {
                     if (adx > 6 && adx > ady) {
-                      // Keep PlatformView mounted mid-gesture to avoid FlutterView.revertImageView() dropping swipes.
                       _isSwipingHorizontal = true;
                       _isSwipingPage.value = true;
                       return;

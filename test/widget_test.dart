@@ -45,7 +45,6 @@ import 'package:phantek_gallery/features/player/presentation/video_player_screen
         canRevealVideoSurface,
         resolveEffectiveVideoSize,
         computeNormalizedVideoLayoutSize,
-        needsPlatformViewForStride,
         resolveAutoPlayAfterInit;
 import 'package:phantek_gallery/features/settings/presentation/settings_screen.dart';
 import 'package:phantek_gallery/features/settings/presentation/widgets/developer_about_card.dart';
@@ -3220,24 +3219,6 @@ void main() {
           resolveEffectiveVideoSize(const Size(0, 1080), 0), const Size(16, 9));
       expect(resolveEffectiveVideoSize(const Size(-1920, 1080), 90),
           const Size(16, 9));
-    });
-
-    test(
-        'needsPlatformViewForStride flags 720x960 and stride-padded resolutions while keeping 1080p/4K on textureView',
-        () {
-      expect(needsPlatformViewForStride(360, 480), isTrue);
-      expect(needsPlatformViewForStride(540, 720), isTrue);
-      expect(needsPlatformViewForStride(720, 960), isTrue);
-      expect(needsPlatformViewForStride(720, 1280), isTrue);
-      expect(needsPlatformViewForStride(1280, 720), isTrue);
-      expect(needsPlatformViewForStride(540, 960), isTrue);
-      expect(needsPlatformViewForStride(480, 854), isTrue);
-      expect(needsPlatformViewForStride(1080, 1920), isFalse);
-      expect(needsPlatformViewForStride(1920, 1080), isFalse);
-      expect(needsPlatformViewForStride(3840, 2160), isFalse);
-      expect(needsPlatformViewForStride(1024, 1024), isFalse);
-      expect(needsPlatformViewForStride(null, 960), isFalse);
-      expect(needsPlatformViewForStride(0, 960), isFalse);
     });
 
     test(

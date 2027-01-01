@@ -199,15 +199,7 @@ class _StyledPopupMenuRoute<T> extends PopupRoute<T> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (int i = 0; i < actions.length; i++) ...[
-                  _buildMenuItem(context, actions[i]),
-                  if (i < actions.length - 1)
-                    Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 12),
-                      height: 0.75,
-                      color: borderColor.withValues(alpha: 0.55),
-                    ),
-                ],
+                for (final action in actions) _buildMenuItem(context, action),
               ],
             ),
           ),

@@ -34,69 +34,6 @@ class MainActivity : FlutterFragmentActivity() {
     private var activeScrubOrigW: Int = 0
     private var activeScrubOrigH: Int = 0
     private var activeScrubRotation: Int = 0
-    private var cachedFlutterView: io.flutter.embedding.android.FlutterView? = null
-    private var bypassingMutatorForGesture = false
-    private val flutterViewLocation = IntArray(2)
-
-    private fun resolveFlutterView(
-        view: android.view.View?
-    ): io.flutter.embedding.android.FlutterView? {
-        if (view is io.flutter.embedding.android.FlutterView) return view
-        if (view is android.view.ViewGroup) {
-            for (i in 0 until view.childCount) {
-                val found = resolveFlutterView(view.getChildAt(i))
-                if (found != null) return found
-            }
-        }
-        return null
-    }
-
-    private fun hasPlatformViewChild(
-        fv: io.flutter.embedding.android.FlutterView
-    ): Boolean {
-        for (i in 0 until fv.childCount) {
-            val name = fv.getChildAt(i).javaClass.name
-            if (name.endsWith("FlutterMutatorView") ||
-                name.endsWith("PlatformViewWrapper")
-            ) {
-                return true
-            }
-        }
-        return false
-    }
-
-    // Bypass FlutterMutatorView so display-only video SurfaceViews never intercept gestures.
-    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
-        val fv = cachedFlutterView?.takeIf { it.isAttachedToWindow }
-            ?: resolveFlutterView(window?.decorView).also { cachedFlutterView = it }
-        if (fv != null && fv.isAttachedToFlutterEngine) {
-            val action = ev.actionMasked
-            if (action == android.view.MotionEvent.ACTION_DOWN) {
-                fv.getLocationInWindow(flutterViewLocation)
-                val lx = ev.x - flutterViewLocation[0]
-                val ly = ev.y - flutterViewLocation[1]
-                val inBounds = lx >= 0f && ly >= 0f && lx < fv.width && ly < fv.height
-                bypassingMutatorForGesture = inBounds && hasPlatformViewChild(fv)
-            }
-            if (bypassingMutatorForGesture) {
-                fv.getLocationInWindow(flutterViewLocation)
-                val localEv = android.view.MotionEvent.obtain(ev)
-                localEv.offsetLocation(
-                    -flutterViewLocation[0].toFloat(),
-                    -flutterViewLocation[1].toFloat()
-                )
-                val handled = fv.onTouchEvent(localEv)
-                localEv.recycle()
-                if (action == android.view.MotionEvent.ACTION_UP ||
-                    action == android.view.MotionEvent.ACTION_CANCEL
-                ) {
-                    bypassingMutatorForGesture = false
-                }
-                return handled
-            }
-        }
-        return super.dispatchTouchEvent(ev)
-    }
 
     override fun onDestroy() {
         try {
@@ -111,7 +48,10 @@ class MainActivity : FlutterFragmentActivity() {
         super.onDestroy()
     }
 
+    @Suppress("VisibleForTests")
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        // Force SurfaceTexture over ImageReaderSurfaceProducer so hardware decoder stride crop applies.
+        io.flutter.embedding.engine.renderer.FlutterRenderer.debugForceSurfaceProducerGlTextures = true
         super.configureFlutterEngine(flutterEngine)
 
         MethodChannel(
