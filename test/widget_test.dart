@@ -3340,6 +3340,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(pageView.controller?.page?.round(), 0);
 
+      // Fast flick whose first move delta exceeds kPanSlop (36dp) in one frame.
+      final center = tester.getCenter(find.byType(PageView));
+      final fastGesture = await tester.startGesture(center);
+      await fastGesture.moveBy(
+        const Offset(-60, 0),
+        timeStamp: const Duration(milliseconds: 16),
+      );
+      await fastGesture.moveBy(
+        const Offset(-220, 0),
+        timeStamp: const Duration(milliseconds: 32),
+      );
+      await fastGesture.up(timeStamp: const Duration(milliseconds: 48));
+      await tester.pumpAndSettle();
+      expect(pageView.controller?.page?.round(), 1);
+
       await tester.pump(const Duration(milliseconds: 300));
     });
 

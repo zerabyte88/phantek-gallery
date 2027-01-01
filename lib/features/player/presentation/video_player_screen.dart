@@ -291,9 +291,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
   bool _isPinching = false;
   bool _isMultiTouch = false;
   final Set<int> _activePointers = {};
-  final Map<String, GlobalKey> _viewerKeys = {};
-  GlobalKey _viewerKeyFor(String id) =>
-      _viewerKeys.putIfAbsent(id, GlobalKey.new);
+  final GlobalKey _viewerKey = GlobalKey();
   final Map<String, GlobalKey> _thumbKeys = {};
   GlobalKey _thumbKeyFor(String id) =>
       _thumbKeys.putIfAbsent(id, GlobalKey.new);
@@ -928,11 +926,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
       endMatrix = Matrix4.identity();
     } else {
       const double targetScale = 3.0;
-      final activeId = (_videos.isNotEmpty && _current < _videos.length)
-          ? _videos[_current].id
-          : '';
       final (localFocal, viewportSize) = resolveViewerFocalAndSize(
-        viewerKey: activeId.isNotEmpty ? _viewerKeys[activeId] : null,
+        viewerKey: _viewerKey,
         fallbackLocalPos: tapPos,
         fallbackSize: context.size ?? MediaQuery.sizeOf(context),
         globalPos: globalPos,
@@ -2537,6 +2532,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                 final inBottomControlsArea = _showControls &&
                     (e.position.dy > screenHeight - bottomThreshold);
                 if (_activePointers.length >= 2 || _isCurrentlyVideoZoomed) {
+                  final needsRebuild = !_isMultiTouch || !_isPinching;
                   _isMultiTouch = true;
                   _isPinching = true;
                   _startedInBottomControls = false;
@@ -2544,6 +2540,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                   _startDragX = null;
                   if (_dragNotifier.value != Offset.zero) {
                     _setDrag(Offset.zero);
+                  }
+                  if (needsRebuild && mounted) {
+                    setState(() {});
                   }
                   return;
                 }
@@ -2753,96 +2752,90 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                                 child: child,
                               );
                             },
-                            child: NotificationListener<
-                                OverscrollIndicatorNotification>(
-                              onNotification: (overscroll) {
-                                overscroll.disallowIndicator();
-                                return true;
+                            child: InteractiveViewer(
+                              key: _viewerKey,
+                              transformationController:
+                                  _transformationController,
+                              minScale: 1.0,
+                              maxScale: 8.0,
+                              panEnabled: _isCurrentlyVideoZoomed,
+                              scaleEnabled: true,
+                              clipBehavior: Clip.hardEdge,
+                              onInteractionStart: (details) {
+                                _zoomAnimController?.stop();
+                                if (details.pointerCount >= 2) {
+                                  _isPinching = true;
+                                }
                               },
-                              child: PageView.builder(
-                                controller: _pageController,
-                                dragStartBehavior: DragStartBehavior.down,
-                                itemCount: _videos.length,
-                                onPageChanged: _onPageChanged,
-                                physics: (_isCurrentlyVideoZoomed ||
-                                        _isPinching ||
-                                        _isMultiTouch ||
-                                        _isScrubbing ||
-                                        _activePointers.length >= 2)
-                                    ? const NeverScrollableScrollPhysics()
-                                    : const PageScrollPhysics(),
-                                itemBuilder: (context, index) {
-                                  final isCur = index == _current;
-                                  return ListenableBuilder(
-                                    listenable: Listenable.merge(
-                                        [_isDraggingDown, _isDismissing]),
-                                    builder: (context, child) {
-                                      if ((_isDraggingDown.value ||
-                                              _isDismissing.value) &&
-                                          !isCur) {
-                                        return const SizedBox.shrink();
-                                      }
-                                      return child!;
-                                    },
-                                    child: RepaintBoundary(
-                                      child: ClipRect(
-                                        child: isCur
-                                            ? KeyedSubtree(
-                                                key: _viewerKeyFor(
-                                                    _videos[index].id),
-                                                child: InteractiveViewer(
-                                                  key: ValueKey(
-                                                      'iv_${_videos[index].id}'),
-                                                  transformationController:
-                                                      _transformationController,
-                                                  minScale: 1.0,
-                                                  maxScale: 8.0,
-                                                  panEnabled:
-                                                      _isCurrentlyVideoZoomed,
-                                                  scaleEnabled: true,
-                                                  clipBehavior: Clip.hardEdge,
-                                                  onInteractionStart:
-                                                      (details) {
-                                                    _zoomAnimController?.stop();
-                                                    if (details.pointerCount >=
-                                                        2) {
-                                                      _isPinching = true;
-                                                    }
-                                                  },
-                                                  onInteractionUpdate:
-                                                      (details) {
-                                                    final scale =
-                                                        _transformationController
-                                                            .value
-                                                            .getMaxScaleOnAxis();
-                                                    final isZoomed =
-                                                        scale > 1.05;
-                                                    if (isZoomed !=
-                                                        _isVideoZoomed) {
-                                                      _isVideoZoomed = isZoomed;
-                                                    }
-                                                  },
-                                                  onInteractionEnd: (details) {
-                                                    _isPinching = false;
-                                                    final scale =
-                                                        _transformationController
-                                                            .value
-                                                            .getMaxScaleOnAxis();
-                                                    if (scale <= 1.02) {
-                                                      _resetVideoZoom();
-                                                    } else {
-                                                      if (!_isVideoZoomed &&
-                                                          mounted) {
-                                                        setState(() {
-                                                          _isVideoZoomed = true;
-                                                        });
-                                                      }
-                                                    }
-                                                  },
-                                                  child: SizedBox.expand(
-                                                    child: Center(
+                              onInteractionUpdate: (details) {
+                                final scale = _transformationController.value
+                                    .getMaxScaleOnAxis();
+                                final isZoomed = scale > 1.05;
+                                if (isZoomed != _isVideoZoomed) {
+                                  _isVideoZoomed = isZoomed;
+                                }
+                              },
+                              onInteractionEnd: (details) {
+                                _isPinching = false;
+                                final scale = _transformationController.value
+                                    .getMaxScaleOnAxis();
+                                if (scale <= 1.02) {
+                                  _resetVideoZoom();
+                                } else {
+                                  if (!_isVideoZoomed && mounted) {
+                                    setState(() {
+                                      _isVideoZoomed = true;
+                                    });
+                                  }
+                                }
+                              },
+                              child: NotificationListener<
+                                  OverscrollIndicatorNotification>(
+                                onNotification: (overscroll) {
+                                  overscroll.disallowIndicator();
+                                  return true;
+                                },
+                                child: PageView.builder(
+                                  controller: _pageController,
+                                  dragStartBehavior: DragStartBehavior.down,
+                                  itemCount: _videos.length,
+                                  onPageChanged: _onPageChanged,
+                                  physics: (_isCurrentlyVideoZoomed ||
+                                          _isPinching ||
+                                          _isMultiTouch ||
+                                          _isScrubbing ||
+                                          _activePointers.length >= 2)
+                                      ? const NeverScrollableScrollPhysics()
+                                      : const PageScrollPhysics(),
+                                  itemBuilder: (context, index) {
+                                    final isCur = index == _current;
+                                    final pageItem = _videos[index];
+                                    final showCenterPlay = isCur &&
+                                        _showControls &&
+                                        MediaQuery.orientationOf(context) !=
+                                            Orientation.landscape &&
+                                        !_hasStartedPlaying &&
+                                        pageItem.isVideo;
+                                    return ListenableBuilder(
+                                      listenable: Listenable.merge(
+                                          [_isDraggingDown, _isDismissing]),
+                                      builder: (context, child) {
+                                        if ((_isDraggingDown.value ||
+                                                _isDismissing.value) &&
+                                            !isCur) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        return child!;
+                                      },
+                                      child: RepaintBoundary(
+                                        child: ClipRect(
+                                          child: isCur
+                                              ? Stack(
+                                                  fit: StackFit.expand,
+                                                  children: [
+                                                    Center(
                                                       child: Hero(
-                                                        tag: _videos[index].id,
+                                                        tag: pageItem.id,
                                                         flightShuttleBuilder: (
                                                           flightContext,
                                                           animation,
@@ -2854,15 +2847,16 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                                                           animation: animation,
                                                           flightDirection:
                                                               flightDirection,
-                                                          item: _videos[index],
-                                                          psdFallbackBytes: _psdRenderedBytes[
-                                                                  _videos[index]
-                                                                      .path] ??
-                                                              PsdService
-                                                                  .instance
-                                                                  .getCachedRenderedPreviewSync(
-                                                                      _videos[index]
-                                                                          .path),
+                                                          item: pageItem,
+                                                          psdFallbackBytes:
+                                                              _psdRenderedBytes[
+                                                                      pageItem
+                                                                          .path] ??
+                                                                  PsdService
+                                                                      .instance
+                                                                      .getCachedRenderedPreviewSync(
+                                                                          pageItem
+                                                                              .path),
                                                           fallbackChild:
                                                               flightDirection ==
                                                                       HeroFlightDirection
@@ -2876,16 +2870,107 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                                                             index),
                                                       ),
                                                     ),
-                                                  ),
+                                                    if (showCenterPlay)
+                                                      Center(
+                                                        child:
+                                                            ValueListenableBuilder<
+                                                                bool>(
+                                                          valueListenable:
+                                                              _isSwipingPage,
+                                                          builder: (context,
+                                                              isSwiping,
+                                                              child) {
+                                                            return AnimatedOpacity(
+                                                              duration: Duration(
+                                                                  milliseconds:
+                                                                      isSwiping
+                                                                          ? 150
+                                                                          : 250),
+                                                              curve: Curves
+                                                                  .easeInOut,
+                                                              opacity: isSwiping
+                                                                  ? 0.0
+                                                                  : 1.0,
+                                                              child:
+                                                                  IgnorePointer(
+                                                                ignoring:
+                                                                    isSwiping,
+                                                                child: child,
+                                                              ),
+                                                            );
+                                                          },
+                                                          child:
+                                                              ValueListenableBuilder<
+                                                                  bool>(
+                                                            valueListenable:
+                                                                _isPlayingNotifier,
+                                                            builder: (_,
+                                                                playing, __) {
+                                                              if (playing) {
+                                                                return const SizedBox
+                                                                    .shrink();
+                                                              }
+                                                              return BouncyTap(
+                                                                onTap:
+                                                                    _requestPlay,
+                                                                child:
+                                                                    Container(
+                                                                  width: 72,
+                                                                  height: 72,
+                                                                  decoration:
+                                                                      BoxDecoration(
+                                                                    color: Colors
+                                                                        .black
+                                                                        .withValues(
+                                                                            alpha:
+                                                                                0.55),
+                                                                    shape: BoxShape
+                                                                        .circle,
+                                                                    border:
+                                                                        Border
+                                                                            .all(
+                                                                      color: Colors
+                                                                          .white
+                                                                          .withValues(
+                                                                              alpha: 0.4),
+                                                                      width:
+                                                                          1.5,
+                                                                    ),
+                                                                  ),
+                                                                  child:
+                                                                      const Center(
+                                                                    child:
+                                                                        Padding(
+                                                                      padding: EdgeInsets.only(
+                                                                          left:
+                                                                              3),
+                                                                      child:
+                                                                          Icon(
+                                                                        Icons
+                                                                            .play_arrow_rounded,
+                                                                        size:
+                                                                            48,
+                                                                        color: Colors
+                                                                            .white,
+                                                                      ),
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                              );
+                                                            },
+                                                          ),
+                                                        ),
+                                                      ),
+                                                  ],
+                                                )
+                                              : Center(
+                                                  child: _buildVideoPage(index),
                                                 ),
-                                              )
-                                            : Center(
-                                                child: _buildVideoPage(index),
-                                              ),
+                                        ),
                                       ),
-                                    ),
-                                  );
-                                },
+                                    );
+                                  },
+                                ),
                               ),
                             ),
                           ),
@@ -2998,62 +3083,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen>
                       },
                       child: Stack(
                         children: [
-                          if (MediaQuery.orientationOf(context) !=
-                                  Orientation.landscape &&
-                              !_hasStartedPlaying &&
-                              _videos[_current].isVideo)
-                            Center(
-                              child: ValueListenableBuilder<bool>(
-                                valueListenable: _isSwipingPage,
-                                builder: (context, isSwiping, child) {
-                                  return AnimatedOpacity(
-                                    duration: Duration(
-                                        milliseconds: isSwiping ? 150 : 250),
-                                    curve: Curves.easeInOut,
-                                    opacity: isSwiping ? 0.0 : 1.0,
-                                    child: IgnorePointer(
-                                      ignoring: isSwiping,
-                                      child: child,
-                                    ),
-                                  );
-                                },
-                                child: ValueListenableBuilder<bool>(
-                                  valueListenable: _isPlayingNotifier,
-                                  builder: (_, playing, __) {
-                                    if (playing) {
-                                      return const SizedBox.shrink();
-                                    }
-                                    return BouncyTap(
-                                      onTap: _requestPlay,
-                                      child: Container(
-                                        width: 72,
-                                        height: 72,
-                                        decoration: BoxDecoration(
-                                          color: Colors.black
-                                              .withValues(alpha: 0.55),
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: Colors.white
-                                                .withValues(alpha: 0.4),
-                                            width: 1.5,
-                                          ),
-                                        ),
-                                        child: const Center(
-                                          child: Padding(
-                                            padding: EdgeInsets.only(left: 3),
-                                            child: Icon(
-                                              Icons.play_arrow_rounded,
-                                              size: 48,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ),
                           Positioned(
                             top: 0,
                             left: 0,

@@ -197,6 +197,7 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
   bool _isMultiTouch = false;
   final Set<int> _activePointers = {};
   final ValueNotifier<bool> _isSwipingPage = ValueNotifier<bool>(false);
+  final GlobalKey _photoViewerKey = GlobalKey();
   final Map<String, GlobalKey> _viewerKeys = {};
   GlobalKey _viewerKeyFor(String id) =>
       _viewerKeys.putIfAbsent(id, GlobalKey.new);
@@ -1603,7 +1604,7 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
           _activeMangaPageNotifier.value.clamp(0, _mangaItems.length - 1);
       return _viewerKeyFor('manga_${_mangaItems[idx].id}');
     }
-    return _viewerKeyFor('photo_${_currentItem.id}');
+    return _photoViewerKey;
   }
 
   Matrix4 _clampedFocalMatrix(
@@ -2689,239 +2690,226 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen>
                                     }
                                     return false;
                                   },
-                                  child: PageView.builder(
-                                    controller: _page,
-                                    dragStartBehavior: DragStartBehavior.down,
-                                    itemCount: widget.items.length,
-                                    onPageChanged: (i) {
-                                      _videoHandoffTimer?.cancel();
-                                      setState(() {
-                                        _current = i;
-                                        _isPhotoZoomed = false;
-                                        _isDeepZoomed = false;
-                                        _isPinching = false;
-                                        _transformationController.value =
-                                            Matrix4.identity();
-                                      });
-                                      _precacheAdjacent(i);
-                                      if (widget.items.isNotEmpty &&
-                                          i < widget.items.length) {
-                                        _loadPsdDataIfNeeded(
-                                            widget.items[i].path);
-                                      }
-                                      if (_translationMode != null) {
-                                        _triggerMangaTranslationForActivePage();
+                                  child: InteractiveViewer(
+                                    key: _photoViewerKey,
+                                    transformationController:
+                                        _transformationController,
+                                    minScale: 1.0,
+                                    maxScale: 8.0,
+                                    panEnabled: !widget
+                                            .items[_current].isVideo &&
+                                        _isCurrentlyZoomed &&
+                                        (_psdLoadError[
+                                                widget.items[_current].path] !=
+                                            true),
+                                    scaleEnabled: !widget
+                                            .items[_current].isVideo &&
+                                        (!PsdService.isPsd(
+                                                widget.items[_current].path) ||
+                                            (_psdRenderedBytes[widget
+                                                        .items[_current]
+                                                        .path] !=
+                                                    null &&
+                                                _psdRenderedBytes[widget
+                                                        .items[_current].path]!
+                                                    .isNotEmpty)),
+                                    clipBehavior: Clip.hardEdge,
+                                    onInteractionStart: (details) {
+                                      _zoomAnimController?.stop();
+                                      if (details.pointerCount >= 2) {
+                                        _isPinching = true;
                                       }
                                     },
-                                    physics: (_isCurrentlyZoomed ||
-                                            _isPinching ||
-                                            _isMultiTouch ||
-                                            _activePointers.length >= 2)
-                                        ? const NeverScrollableScrollPhysics()
-                                        : const PageScrollPhysics(),
-                                    itemBuilder: (context, index) {
-                                      final it = widget.items[index];
-                                      final isCur = index == _current;
-                                      return Stack(
-                                        fit: StackFit.expand,
-                                        children: [
-                                          ListenableBuilder(
-                                            listenable: Listenable.merge([
-                                              _isDraggingDown,
-                                              _isDismissing
-                                            ]),
-                                            builder: (context, child) {
-                                              if ((_isDraggingDown.value ||
-                                                      _isDismissing.value) &&
-                                                  !isCur) {
-                                                return const SizedBox.shrink();
-                                              }
-                                              return child!;
-                                            },
-                                            child: RepaintBoundary(
-                                              child: ClipRect(
-                                                child: isCur
-                                                    ? KeyedSubtree(
-                                                        key: _viewerKeyFor(
-                                                            'photo_${it.id}'),
-                                                        child:
-                                                            InteractiveViewer(
-                                                          key: ValueKey(
-                                                              'iv_${it.id}_${MediaQuery.orientationOf(context)}'),
-                                                          transformationController:
-                                                              _transformationController,
-                                                          minScale: 1.0,
-                                                          maxScale: 8.0,
-                                                          panEnabled: !it
-                                                                  .isVideo &&
-                                                              _isCurrentlyZoomed &&
-                                                              (_psdLoadError[it
-                                                                      .path] !=
-                                                                  true),
-                                                          scaleEnabled: !it
-                                                                  .isVideo &&
-                                                              (!PsdService.isPsd(it
-                                                                      .path) ||
-                                                                  (_psdRenderedBytes[it
-                                                                              .path] !=
-                                                                          null &&
-                                                                      _psdRenderedBytes[
-                                                                              it.path]!
-                                                                          .isNotEmpty)),
-                                                          clipBehavior:
-                                                              Clip.hardEdge,
-                                                          onInteractionStart:
-                                                              (details) {
-                                                            _zoomAnimController
-                                                                ?.stop();
-                                                            if (details
-                                                                    .pointerCount >=
-                                                                2) {
-                                                              _isPinching =
-                                                                  true;
-                                                            }
-                                                          },
-                                                          onInteractionUpdate:
-                                                              (details) {
-                                                            final scale =
-                                                                _transformationController
-                                                                    .value
-                                                                    .getMaxScaleOnAxis();
-                                                            final isZoomed =
-                                                                scale > 1.05;
-                                                            if (isZoomed !=
-                                                                _isPhotoZoomed) {
-                                                              setState(() {
-                                                                _isPhotoZoomed =
-                                                                    isZoomed;
-                                                              });
-                                                            }
-                                                          },
-                                                          onInteractionEnd:
-                                                              (details) {
-                                                            _isPinching = false;
-                                                            final scale =
-                                                                _transformationController
-                                                                    .value
-                                                                    .getMaxScaleOnAxis();
-                                                            if (scale <= 1.02) {
-                                                              _resetPhotoZoom();
-                                                            } else {
-                                                              final shouldDeepZoom =
-                                                                  scale > 1.2;
-                                                              if ((!_isPhotoZoomed ||
-                                                                      _isDeepZoomed !=
-                                                                          shouldDeepZoom) &&
-                                                                  mounted) {
-                                                                setState(() {
-                                                                  _isPhotoZoomed =
-                                                                      true;
-                                                                  _isDeepZoomed =
-                                                                      shouldDeepZoom;
-                                                                });
-                                                              }
-                                                            }
-                                                          },
-                                                          child:
-                                                              SizedBox.expand(
-                                                            child: Center(
-                                                              child: Stack(
-                                                                alignment:
-                                                                    Alignment
-                                                                        .center,
-                                                                children: [
-                                                                  Hero(
-                                                                    tag: it.id,
-                                                                    flightShuttleBuilder: (
-                                                                      flightContext,
-                                                                      animation,
-                                                                      flightDirection,
-                                                                      fromHeroContext,
-                                                                      toHeroContext,
-                                                                    ) =>
-                                                                        _buildHeroShuttle(
-                                                                      animation:
-                                                                          animation,
-                                                                      flightDirection:
-                                                                          flightDirection,
-                                                                      id: it.id,
-                                                                      path: it
-                                                                          .path,
-                                                                      psdFallbackBytes: _psdRenderedBytes[it
-                                                                              .path] ??
-                                                                          PsdService
-                                                                              .instance
-                                                                              .getCachedRenderedPreviewSync(it.path),
-                                                                      fallbackChild: flightDirection ==
-                                                                              HeroFlightDirection
-                                                                                  .push
-                                                                          ? toHeroContext
-                                                                              .widget
-                                                                          : fromHeroContext
-                                                                              .widget,
-                                                                    ),
-                                                                    child: _buildPhotoPage(
-                                                                        it,
-                                                                        isCurrent:
-                                                                            true),
+                                    onInteractionUpdate: (details) {
+                                      final scale = _transformationController
+                                          .value
+                                          .getMaxScaleOnAxis();
+                                      final isZoomed = scale > 1.05;
+                                      if (isZoomed != _isPhotoZoomed) {
+                                        setState(() {
+                                          _isPhotoZoomed = isZoomed;
+                                        });
+                                      }
+                                    },
+                                    onInteractionEnd: (details) {
+                                      _isPinching = false;
+                                      final scale = _transformationController
+                                          .value
+                                          .getMaxScaleOnAxis();
+                                      if (scale <= 1.02) {
+                                        _resetPhotoZoom();
+                                      } else {
+                                        final shouldDeepZoom = scale > 1.2;
+                                        if ((!_isPhotoZoomed ||
+                                                _isDeepZoomed !=
+                                                    shouldDeepZoom) &&
+                                            mounted) {
+                                          setState(() {
+                                            _isPhotoZoomed = true;
+                                            _isDeepZoomed = shouldDeepZoom;
+                                          });
+                                        }
+                                      }
+                                    },
+                                    child: PageView.builder(
+                                      controller: _page,
+                                      dragStartBehavior: DragStartBehavior.down,
+                                      itemCount: widget.items.length,
+                                      onPageChanged: (i) {
+                                        _videoHandoffTimer?.cancel();
+                                        setState(() {
+                                          _current = i;
+                                          _isPhotoZoomed = false;
+                                          _isDeepZoomed = false;
+                                          _isPinching = false;
+                                          _transformationController.value =
+                                              Matrix4.identity();
+                                        });
+                                        _precacheAdjacent(i);
+                                        if (widget.items.isNotEmpty &&
+                                            i < widget.items.length) {
+                                          _loadPsdDataIfNeeded(
+                                              widget.items[i].path);
+                                        }
+                                        if (_translationMode != null) {
+                                          _triggerMangaTranslationForActivePage();
+                                        }
+                                      },
+                                      physics: (_isCurrentlyZoomed ||
+                                              _isPinching ||
+                                              _isMultiTouch ||
+                                              _activePointers.length >= 2)
+                                          ? const NeverScrollableScrollPhysics()
+                                          : const PageScrollPhysics(),
+                                      itemBuilder: (context, index) {
+                                        final it = widget.items[index];
+                                        final isCur = index == _current;
+                                        return Stack(
+                                          fit: StackFit.expand,
+                                          children: [
+                                            ListenableBuilder(
+                                              listenable: Listenable.merge([
+                                                _isDraggingDown,
+                                                _isDismissing
+                                              ]),
+                                              builder: (context, child) {
+                                                if ((_isDraggingDown.value ||
+                                                        _isDismissing.value) &&
+                                                    !isCur) {
+                                                  return const SizedBox
+                                                      .shrink();
+                                                }
+                                                return child!;
+                                              },
+                                              child: RepaintBoundary(
+                                                child: ClipRect(
+                                                  child: isCur
+                                                      ? SizedBox.expand(
+                                                          child: Center(
+                                                            child: Stack(
+                                                              alignment:
+                                                                  Alignment
+                                                                      .center,
+                                                              children: [
+                                                                Hero(
+                                                                  tag: it.id,
+                                                                  flightShuttleBuilder: (
+                                                                    flightContext,
+                                                                    animation,
+                                                                    flightDirection,
+                                                                    fromHeroContext,
+                                                                    toHeroContext,
+                                                                  ) =>
+                                                                      _buildHeroShuttle(
+                                                                    animation:
+                                                                        animation,
+                                                                    flightDirection:
+                                                                        flightDirection,
+                                                                    id: it.id,
+                                                                    path:
+                                                                        it.path,
+                                                                    psdFallbackBytes: _psdRenderedBytes[it
+                                                                            .path] ??
+                                                                        PsdService
+                                                                            .instance
+                                                                            .getCachedRenderedPreviewSync(it.path),
+                                                                    fallbackChild: flightDirection ==
+                                                                            HeroFlightDirection
+                                                                                .push
+                                                                        ? toHeroContext
+                                                                            .widget
+                                                                        : fromHeroContext
+                                                                            .widget,
                                                                   ),
-                                                                  if (_translationMode !=
-                                                                          null &&
-                                                                      !it
-                                                                          .isVideo &&
-                                                                      !PsdService
-                                                                          .isPsd(it
-                                                                              .path))
-                                                                    Positioned
-                                                                        .fill(
-                                                                      child: ValueListenableBuilder<
-                                                                          TranslationResult?>(
-                                                                        valueListenable:
-                                                                            _translationCoordinator.getResultNotifier(it.path),
-                                                                        builder: (context,
-                                                                            result,
-                                                                            _) {
-                                                                          if (result == null ||
-                                                                              !result.isSuccess ||
-                                                                              result.blocks.isEmpty) {
-                                                                            return const SizedBox.shrink();
-                                                                          }
-                                                                          return MangaTranslationOverlay(
-                                                                            result:
-                                                                                result,
-                                                                            mode:
-                                                                                _translationMode!,
-                                                                            fontScale:
-                                                                                ref.watch(
-                                                                              settingsNotifierProvider.select((s) => s.translationFontScale),
-                                                                            ),
-                                                                            overlayStyle:
-                                                                                ref.watch(
-                                                                              settingsNotifierProvider.select((s) => s.translationOverlayStyle),
-                                                                            ),
-                                                                          );
-                                                                        },
-                                                                      ),
+                                                                  child: _buildPhotoPage(
+                                                                      it,
+                                                                      isCurrent:
+                                                                          true),
+                                                                ),
+                                                                if (_translationMode !=
+                                                                        null &&
+                                                                    !it
+                                                                        .isVideo &&
+                                                                    !PsdService
+                                                                        .isPsd(it
+                                                                            .path))
+                                                                  Positioned
+                                                                      .fill(
+                                                                    child: ValueListenableBuilder<
+                                                                        TranslationResult?>(
+                                                                      valueListenable:
+                                                                          _translationCoordinator
+                                                                              .getResultNotifier(it.path),
+                                                                      builder: (context,
+                                                                          result,
+                                                                          _) {
+                                                                        if (result ==
+                                                                                null ||
+                                                                            !result.isSuccess ||
+                                                                            result.blocks.isEmpty) {
+                                                                          return const SizedBox
+                                                                              .shrink();
+                                                                        }
+                                                                        return MangaTranslationOverlay(
+                                                                          result:
+                                                                              result,
+                                                                          mode:
+                                                                              _translationMode!,
+                                                                          fontScale:
+                                                                              ref.watch(
+                                                                            settingsNotifierProvider.select((s) =>
+                                                                                s.translationFontScale),
+                                                                          ),
+                                                                          overlayStyle:
+                                                                              ref.watch(
+                                                                            settingsNotifierProvider.select((s) =>
+                                                                                s.translationOverlayStyle),
+                                                                          ),
+                                                                        );
+                                                                      },
                                                                     ),
-                                                                ],
-                                                              ),
+                                                                  ),
+                                                              ],
                                                             ),
                                                           ),
+                                                        )
+                                                      : Center(
+                                                          child:
+                                                              _buildPhotoPage(
+                                                                  it,
+                                                                  isCurrent:
+                                                                      false),
                                                         ),
-                                                      )
-                                                    : Center(
-                                                        child: _buildPhotoPage(
-                                                            it,
-                                                            isCurrent: false),
-                                                      ),
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                          if (_translationMode != null && isCur)
-                                            _buildTranslatingOverlay(it.path),
-                                        ],
-                                      );
-                                    },
+                                            if (_translationMode != null &&
+                                                isCur)
+                                              _buildTranslatingOverlay(it.path),
+                                          ],
+                                        );
+                                      },
+                                    ),
                                   ),
                                 ),
                         ),

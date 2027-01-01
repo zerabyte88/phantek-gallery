@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import '../../../../core/widgets/styled_popup_menu.dart';
 
 @immutable
 class GridHiResState {
@@ -259,12 +260,16 @@ class _GridHiResScopeState extends State<GridHiResScope>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _isRouteCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    final route = ModalRoute.of(context);
+    _isRouteCurrent = (route?.isCurrent ?? true) ||
+        ((route?.isActive ?? false) && StyledMoreMenuButton.isAnyMenuOpen);
     _syncVisibility();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Defer hi-res eviction until paused/hidden so the Recents animation stays smooth.
+    if (state == AppLifecycleState.inactive) return;
     _isAppActive = state == AppLifecycleState.resumed;
     _syncVisibility();
   }

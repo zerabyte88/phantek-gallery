@@ -55,6 +55,9 @@ class StyledMoreMenuButton<T> extends StatelessWidget {
 
   static const double _itemHeight = 40.0;
   static const double _menuVerticalPadding = 6.0;
+  static int _openMenuCount = 0;
+
+  static bool get isAnyMenuOpen => _openMenuCount > 0;
 
   @override
   Widget build(BuildContext context) {
@@ -112,19 +115,25 @@ class StyledMoreMenuButton<T> extends StatelessWidget {
         : colorScheme.outlineVariant;
     final defaultFg = isDark ? Colors.white : colorScheme.onSurface;
 
-    final result = await navigator.push<T>(
-      _StyledPopupMenuRoute<T>(
-        anchorRect: anchorRect,
-        placement: placement,
-        actions: actions,
-        backgroundColor: backgroundColor,
-        borderColor: borderColor,
-        defaultFg: defaultFg,
-        activeColor: colorScheme.primary,
-        barrierLabel:
-            MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      ),
-    );
+    _openMenuCount++;
+    final T? result;
+    try {
+      result = await navigator.push<T>(
+        _StyledPopupMenuRoute<T>(
+          anchorRect: anchorRect,
+          placement: placement,
+          actions: actions,
+          backgroundColor: backgroundColor,
+          borderColor: borderColor,
+          defaultFg: defaultFg,
+          activeColor: colorScheme.primary,
+          barrierLabel:
+              MaterialLocalizations.of(context).modalBarrierDismissLabel,
+        ),
+      );
+    } finally {
+      _openMenuCount = math.max(0, _openMenuCount - 1);
+    }
 
     if (result != null) {
       onSelected(result);

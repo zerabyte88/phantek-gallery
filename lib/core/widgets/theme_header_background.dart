@@ -4,19 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/settings_model.dart';
 import '../providers/settings_provider.dart';
+import 'styled_popup_menu.dart';
 
-/// A sleek, high-performance animated header background that adapts to the active theme.
-///
-/// Themes:
-/// - [AppThemeMode.amoledMidnight]: Pitch-black night sky with a glowing crescent moon,
-///   twinkling stars, and shooting meteor streaks.
-/// - [AppThemeMode.amoledPure]: Pure pitch-black static AMOLED background without animations (only Phantek title animated).
-/// - [AppThemeMode.amoledSakura]: OLED black with an artistic sakura tree branch
-///   with fresh leaves, abundant blossoms, and fluttering pink cherry blossom petals.
-/// - [AppThemeMode.amoledSnowfall]: AMOLED Nordic Winter Village with snow-capped hills, glowing cabins, pine trees, and falling crystalline snowflakes.
-/// - [AppThemeMode.light]: Prismatic morning breeze with flowing pastel silk waves, floating pearlescent glass orbs, and diamond prism sparkles.
-/// - [AppThemeMode.cleanLight]: Minimal clean bright static light background without animations (only Phantek title animated).
-/// - [AppThemeMode.system]: Dynamically follows the system brightness (Dark Mode in dark, Light Mode in light).
+/// Animated header background that adapts to the active theme.
 class ThemeHeaderBackground extends ConsumerStatefulWidget {
   const ThemeHeaderBackground({super.key});
 
@@ -63,7 +53,9 @@ class _ThemeHeaderBackgroundState extends ConsumerState<ThemeHeaderBackground>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _isRouteCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    final route = ModalRoute.of(context);
+    _isRouteCurrent = (route?.isCurrent ?? true) ||
+        ((route?.isActive ?? false) && StyledMoreMenuButton.isAnyMenuOpen);
     _syncAnimationPlayback();
   }
 
@@ -202,7 +194,6 @@ class _AmoledHeaderPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final progress = progressListenable.value;
-    // 1. OLED Pitch Black Background
     canvas.drawRect(
       Offset.zero & size,
       Paint()..color = Colors.black,
@@ -438,7 +429,6 @@ class _SakuraHeaderPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final progress = progressListenable.value;
-    // 1. OLED Pitch Black Background
     canvas.drawRect(
       Offset.zero & size,
       Paint()..color = Colors.black,
@@ -599,7 +589,6 @@ class _SakuraHeaderPainter extends CustomPainter {
 
     canvas.drawPath(leafPath, leafPaint);
 
-    // Subtle central vein
     final veinPaint = Paint()
       ..color = const Color(0xFF2C4A2F).withValues(alpha: 0.65)
       ..style = PaintingStyle.stroke
@@ -1088,7 +1077,6 @@ class _DarkHeaderPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final progress = progressListenable.value;
-    // 1. OLED Pitch Black Background (#000000)
     canvas.drawRect(
       Offset.zero & size,
       Paint()..color = Colors.black,
@@ -1117,7 +1105,6 @@ class _DarkHeaderPainter extends CustomPainter {
       backHillBaseY - 12,
     );
 
-    // Fill path
     final backHillFill = Path.from(backHillPath)
       ..lineTo(size.width, size.height)
       ..lineTo(0, size.height)
@@ -1134,14 +1121,12 @@ class _DarkHeaderPainter extends CustomPainter {
       ).createShader(Offset.zero & size);
     canvas.drawPath(backHillFill, backHillPaint);
 
-    // Snow cap
     final backHillSnowPaint = Paint()
       ..strokeWidth = 2.0
       ..style = PaintingStyle.stroke
       ..color = const Color(0xFF94A3B8).withValues(alpha: 0.22);
     canvas.drawPath(backHillPath, backHillSnowPaint);
 
-    // Distant pines
     _drawSnowyPine(
       canvas,
       Offset(size.width * 0.07, backHillBaseY + 10),
@@ -1164,7 +1149,6 @@ class _DarkHeaderPainter extends CustomPainter {
       isDistant: true,
     );
 
-    // Distant cabins
     _drawSnowyCabin(
       canvas,
       Offset(size.width * 0.20, backHillBaseY + 6),
@@ -1184,7 +1168,6 @@ class _DarkHeaderPainter extends CustomPainter {
       isDistant: true,
     );
 
-    // Foreground hill
     final hillPath = Path();
     final hillBaseY = size.height * 0.88;
     hillPath.moveTo(0, hillBaseY - 10);
@@ -1197,7 +1180,6 @@ class _DarkHeaderPainter extends CustomPainter {
       hillBaseY + 8,
     );
 
-    // Fill path
     final hillFill = Path.from(hillPath)
       ..lineTo(size.width, size.height)
       ..lineTo(0, size.height)
@@ -1214,7 +1196,6 @@ class _DarkHeaderPainter extends CustomPainter {
       ).createShader(Offset.zero & size);
     canvas.drawPath(hillFill, hillPaint);
 
-    // Snow ridge
     final snowRidgePaint = Paint()
       ..strokeWidth = 3.0
       ..style = PaintingStyle.stroke
@@ -1227,14 +1208,11 @@ class _DarkHeaderPainter extends CustomPainter {
       ).createShader(Offset.zero & size);
     canvas.drawPath(hillPath, snowRidgePaint);
 
-    // Foreground pines
     _drawSnowyPine(canvas, Offset(size.width * 0.04, hillBaseY - 8), 22, 36);
     _drawSnowyPine(canvas, Offset(size.width * 0.34, hillBaseY + 14), 20, 32);
     _drawSnowyPine(canvas, Offset(size.width * 0.60, hillBaseY - 14), 22, 35);
     _drawSnowyPine(canvas, Offset(size.width * 0.95, hillBaseY - 2), 24, 38);
 
-    // Village cabins
-    // Cabin 1
     _drawSnowyCabin(
       canvas,
       Offset(size.width * 0.16, hillBaseY + 6),
@@ -1244,7 +1222,6 @@ class _DarkHeaderPainter extends CustomPainter {
       hasChimney: true,
     );
 
-    // Cabin 2
     _drawSnowyCabin(
       canvas,
       Offset(size.width * 0.25, hillBaseY + 12),
@@ -1254,7 +1231,6 @@ class _DarkHeaderPainter extends CustomPainter {
       hasChimney: true,
     );
 
-    // Cabin 3
     _drawSnowyCabin(
       canvas,
       Offset(size.width * 0.46, hillBaseY + 22),
@@ -1264,7 +1240,6 @@ class _DarkHeaderPainter extends CustomPainter {
       hasChimney: true,
     );
 
-    // Cabin 4
     _drawSnowyCabin(
       canvas,
       Offset(size.width * 0.74, hillBaseY - 18),
@@ -1274,7 +1249,6 @@ class _DarkHeaderPainter extends CustomPainter {
       hasChimney: true,
     );
 
-    // Cabin 5
     _drawSnowyCabin(
       canvas,
       Offset(size.width * 0.84, hillBaseY - 10),
@@ -1284,7 +1258,6 @@ class _DarkHeaderPainter extends CustomPainter {
       hasChimney: true,
     );
 
-    // Snowflakes
     final snowBaseColor = const Color(0xFFCFF0FF);
     for (int i = 0; i < _snowParticles.length; i++) {
       final p = _snowParticles[i];
@@ -1349,7 +1322,6 @@ class _DarkHeaderPainter extends CustomPainter {
       width: trunkWidth,
       height: trunkHeight,
     );
-    // Trunk
     canvas.drawRect(
       trunkRect,
       Paint()
@@ -1358,7 +1330,6 @@ class _DarkHeaderPainter extends CustomPainter {
             : const Color(0xFF3E2723),
     );
 
-    // Foliage layers
     final tierColors = isDistant
         ? [
             const Color(0xFF0F291E).withValues(alpha: 0.75),
@@ -1384,7 +1355,6 @@ class _DarkHeaderPainter extends CustomPainter {
 
       canvas.drawPath(foliagePath, Paint()..color = tierColors[tier]);
 
-      // Branch snow
       final snowPath = Path();
       snowPath.moveTo(base.dx - tierW / 2, tierBottom);
       snowPath.quadraticBezierTo(
@@ -1423,13 +1393,11 @@ class _DarkHeaderPainter extends CustomPainter {
       bodyHeight,
     );
 
-    // Cabin wall
     final wallColor = isDistant
         ? const Color(0xFF1A2230).withValues(alpha: 0.75)
         : const Color(0xFF27211D); // Warm dark medieval wood
     canvas.drawRect(bodyRect, Paint()..color = wallColor);
 
-    // Timber frame
     if (!isDistant && width >= 26) {
       final timberPaint = Paint()
         ..color = const Color(0xFF16120F)
@@ -1444,7 +1412,6 @@ class _DarkHeaderPainter extends CustomPainter {
       );
     }
 
-    // Window glow
     final winW = width * 0.32;
     final winH = bodyHeight * 0.44;
     final winRect = Rect.fromCenter(
@@ -1480,7 +1447,6 @@ class _DarkHeaderPainter extends CustomPainter {
             const Color(0xFFFDE047).withValues(alpha: isDistant ? 0.70 : 0.92),
     );
 
-    // Window frame
     if (!isDistant) {
       final framePaint = Paint()
         ..color = const Color(0xFF16120F)
@@ -1498,7 +1464,6 @@ class _DarkHeaderPainter extends CustomPainter {
       );
     }
 
-    // Chimney
     if (hasChimney) {
       final chW = width * 0.16;
       final chH = height * 0.34;
@@ -1517,7 +1482,6 @@ class _DarkHeaderPainter extends CustomPainter {
         Paint()..color = const Color(0xFFCFF0FF),
       );
 
-      // Smoke puffs
       for (int s = 0; s < 4; s++) {
         final smokeProgress = (progress + s * 0.25) % 1.0;
         final smokeY = chY - smokeProgress * (isDistant ? 26.0 : 42.0);
@@ -1539,7 +1503,6 @@ class _DarkHeaderPainter extends CustomPainter {
       }
     }
 
-    // Roof
     final roofPeak = Offset(base.dx, base.dy - height);
     final roofLeft = Offset(base.dx - width * 0.68, base.dy - bodyHeight + 2);
     final roofRight = Offset(base.dx + width * 0.68, base.dy - bodyHeight + 2);
@@ -1557,7 +1520,6 @@ class _DarkHeaderPainter extends CustomPainter {
             : const Color(0xFF1E1712),
     );
 
-    // Roof snow
     final snowRoofPath = Path();
     snowRoofPath.moveTo(roofPeak.dx, roofPeak.dy - 3);
     snowRoofPath.lineTo(roofRight.dx + 2, roofRight.dy - 1);
